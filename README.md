@@ -1,4 +1,4 @@
-# GDD Copilot
+# LoreKeeper
 
 An AI assistant for a **game design document (GDD)**. Ask questions about your game's story, mechanics,
 levels, UI or audio and get answers grounded in the GDD, with a citation to the exact section.
@@ -40,13 +40,13 @@ question ──► retriever (BM25 over docs/) ──► top 5 excerpts, numbere
                    app lists the cited GDD sections and saves the question to study_log.db
 ```
 
-- `copilot/ingest.py` splits Markdown by heading, so citations read like
+- `lorekeeper/ingest.py` splits Markdown by heading, so citations read like
   `Levels > Level 04 Master Bedroom > Nancie`. PDFs are split per page.
-- `copilot/retriever.py` uses BM25 keyword search by default (offline, no model download). Set
+- `lorekeeper/retriever.py` uses BM25 keyword search by default (offline, no model download). Set
   `RETRIEVER=embeddings` in `.env` to use sentence-transformers semantic search instead.
 - If the excerpts don't contain the answer, the model must say *"I couldn't find this in the design
   document."* and label anything else as a suggestion, so it never passes off invented design as canon.
-- `copilot/memory.py` keeps a SQLite log of questions, shown in the **Question log** tab.
+- `lorekeeper/memory.py` keeps a SQLite log of questions, shown in the **Question log** tab.
 
 ## Use your own GDD
 

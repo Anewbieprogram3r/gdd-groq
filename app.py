@@ -1,5 +1,5 @@
 """
-GDD Copilot - an AI assistant for a game design document (GDD).
+LoreKeeper - an AI assistant for a game design document (GDD).
 
 Answers are grounded in the GDD files in docs/ (RAG) and cite the section they came from.
 Every question is saved to a local log.
@@ -12,9 +12,9 @@ import gradio as gr
 from dotenv import load_dotenv
 from groq import Groq
 
-from copilot.ingest import load_docs
-from copilot.memory import StudyLog
-from copilot.retriever import make_retriever
+from lorekeeper.ingest import load_docs
+from lorekeeper.memory import StudyLog
+from lorekeeper.retriever import make_retriever
 
 load_dotenv()
 
@@ -25,7 +25,7 @@ TOP_K = 5            # chunks sent to the model per question
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
 
-SYSTEM_PROMPT = f"""You are GDD Copilot, an assistant for a game development team.
+SYSTEM_PROMPT = f"""You are LoreKeeper, an assistant for a game development team.
 You answer questions about the team's game design document (GDD): story, characters,
 mechanics, levels, UI and audio.
 
@@ -105,8 +105,8 @@ def topics_table():
     return [[s, n] for s, n in study_log.source_counts()]
 
 
-with gr.Blocks(title="GDD Copilot") as demo:
-    gr.Markdown("# GDD Copilot\nAsk anything about the game design document. "
+with gr.Blocks(title="LoreKeeper") as demo:
+    gr.Markdown("# LoreKeeper\nAsk anything about the game design document. "
                 "Answers come from the files in `docs/` and cite the section they used.")
     with gr.Tab("Chat"):
         gr.ChatInterface(
