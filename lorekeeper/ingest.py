@@ -56,6 +56,12 @@ def load_pdf(path: Path) -> list[Chunk]:
             chunks.append(Chunk(part, path.name, f"p.{i}"))
     return chunks
 
+def _read_text(path: Path) -> str:
+    """Read a text file as UTF-8, falling back to Windows cp1252 for older files."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return path.read_text(encoding="cp1252", errors="replace")
 
 def load_markdown(path: Path) -> list[Chunk]:
     """Split on headings (ignoring '#' lines inside ``` code blocks).
@@ -63,7 +69,7 @@ def load_markdown(path: Path) -> list[Chunk]:
     sections: list[tuple[str, list[str]]] = [("", [])]
     stack: list[tuple[int, str]] = []   # (level, heading) of the current heading path
     in_code = False
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in _read_text(path).splitlines():
         if line.strip().startswith("```"):
             in_code = not in_code
         m = None if in_code else re.match(r"^(#{1,6}) (.+)", line)
@@ -83,7 +89,7 @@ def load_markdown(path: Path) -> list[Chunk]:
 
 
 def load_text(path: Path) -> list[Chunk]:
-    return [Chunk(p, path.name, "") for p in _split_by_size(path.read_text(encoding="utf-8"))]
+    return [Chunk(p, path.name, "") for p in _split_by_size(_read_text(path))]
 
 def load_docx(path:Path) -> list[Chunk]:
     from docx import Document
@@ -95,7 +101,9 @@ def load_docx(path:Path) -> list[Chunk]:
         if not text or style == "Title":
             continue
         if style.startswith("Heading"):
-            level = int(style.split()[-1])
+            try:
+                 level = int(style.split()[-1])
+            except ValueError: level =1
             stack = [(lv, t) for lv, t in stack if lv < level] + [(level, text)]
             path_str = " > ".join (t for lv, t in stack)
             sections.append((path_str,[text]))
@@ -120,7 +128,10 @@ def load_docs(folder: str | Path = "docs") -> list[Chunk]:
     for path in sorted(Path(folder).rglob("*")):
         loader = LOADERS.get(path.suffix.lower())
         if loader:
-            chunks.extend(loader(path))
+            try:
+                chunks.extend(loader(path))
+            except Exception as exc:
+                print(f"Skipped {path.name}: {exc}")
     return chunks
 
 

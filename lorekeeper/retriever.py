@@ -30,9 +30,13 @@ class BM25Retriever:
 
         self.chunks = chunks
         # include the citation so "day 5" or a heading name can match
-        self.bm25 = BM25Okapi([tokenize(c.citation + " " + c.text) for c in chunks])
+        self.bm25 = BM25Okapi([tokenize(c.citation + " " + c.text) for c in chunks]) if chunks else None
+
+    
 
     def search(self, query: str, k: int = 5) -> list[tuple[Chunk, float]]:
+        if self.bm25 is None:
+            return []
         scores = self.bm25.get_scores(tokenize(query))
         ranked = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
         return [(self.chunks[i], float(scores[i])) for i in ranked[:k] if scores[i] > 0]
