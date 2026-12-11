@@ -1,5 +1,5 @@
 """
-Load course material from docs/ and split it into citable chunks.
+Load documents from docs/ and split it into citable chunks.
 
 - PDF slides: one chunk per page, so citations can say "Day5 slides, p.7".
 - Markdown (lab notebooks): split by heading, then by size.
@@ -58,21 +58,27 @@ def load_pdf(path: Path) -> list[Chunk]:
 
 
 def load_markdown(path: Path) -> list[Chunk]:
-    """Split on headings, ignoring '#' lines inside ``` code blocks."""
+    """Split on headings (ignoring '#' lines inside ``` code blocks).
+    Each chunk's location is its heading path, e.g. "Levels > Level 04 Master Bedroom > Nancie"."""
     sections: list[tuple[str, list[str]]] = [("", [])]
+    stack: list[tuple[int, str]] = []   # (level, heading) of the current heading path
     in_code = False
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip().startswith("```"):
             in_code = not in_code
-        if not in_code and re.match(r"^#{1,6} ", line):
-            sections.append((line.lstrip("#").strip(), [line]))
+        m = None if in_code else re.match(r"^(#{1,6}) (.+)", line)
+        if m:
+            level, title = len(m.group(1)), m.group(2).strip().rstrip(":")
+            stack = [(lv, t) for lv, t in stack if lv < level] + [(level, title)]
+            path_str = " > ".join(t for lv, t in stack if lv > 1)  # skip the document title
+            sections.append((path_str or title, [line]))
         else:
             sections[-1][1].append(line)
 
     chunks = []
     for heading, lines in sections:
         for part in _split_by_size("\n".join(lines)):
-            chunks.append(Chunk(part, path.name, heading[:80]))
+            chunks.append(Chunk(part, path.name, heading[:100]))
     return chunks
 
 

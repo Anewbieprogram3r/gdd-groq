@@ -1,8 +1,8 @@
 """
-Course Copilot - a study assistant for the AI Applications Development bootcamp.
+GDD Copilot - an AI assistant for a game design document (GDD).
 
-Step 2: answers are grounded in the files in docs/ (RAG) and cite their sources.
-Every question is saved to a local study log.
+Answers are grounded in the GDD files in docs/ (RAG) and cite the section they came from.
+Every question is saved to a local log.
 """
 
 import os
@@ -23,16 +23,17 @@ MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 5            # chunks sent to the model per question
 HISTORY_TURNS = 6    # recent chat messages the model sees
-NOT_FOUND = "I couldn't find this in the course material."
+NOT_FOUND = "I couldn't find this in the design document."
 
-SYSTEM_PROMPT = f"""You are Course Copilot, a study assistant for the DigiPen Singapore
-"AI Applications Development" bootcamp (7-18 Dec 2026).
+SYSTEM_PROMPT = f"""You are GDD Copilot, an assistant for a game development team.
+You answer questions about the team's game design document (GDD): story, characters,
+mechanics, levels, UI and audio.
 
-Answer using ONLY the numbered course excerpts provided with each question.
+Answer using ONLY the numbered GDD excerpts provided with each question.
 - Cite the excerpts you used with their numbers in square brackets, e.g. [1] or [2][4].
 - If the excerpts do not contain the answer, start your reply with exactly:
   "{NOT_FOUND}"
-  You may then give a short general answer, clearly labelled "General knowledge (not from the course):".
+  You may then give a short general answer, clearly labelled "Suggestion (not in the GDD):".
 - Be concise. Use short paragraphs or bullet points."""
 
 if not API_KEY:
@@ -57,7 +58,7 @@ def build_messages(message: str, history: list[dict], context: str) -> list[dict
         for m in history[-HISTORY_TURNS:]
         if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
     ]
-    user_turn = f"Course excerpts:\n{context or '(no relevant excerpts found)'}\n\nQuestion: {message}"
+    user_turn = f"GDD excerpts:\n{context or '(no relevant excerpts found)'}\n\nQuestion: {message}"
     return [{"role": "system", "content": SYSTEM_PROMPT}, *recent,
             {"role": "user", "content": user_turn}]
 
@@ -104,24 +105,24 @@ def topics_table():
     return [[s, n] for s, n in study_log.source_counts()]
 
 
-with gr.Blocks(title="Course Copilot") as demo:
-    gr.Markdown("# Course Copilot\nAsk about the AI Applications Development bootcamp. "
-                "Answers come from the course slides and labs in `docs/`, with sources.")
+with gr.Blocks(title="GDD Copilot") as demo:
+    gr.Markdown("# GDD Copilot\nAsk anything about the game design document. "
+                "Answers come from the files in `docs/` and cite the section they used.")
     with gr.Tab("Chat"):
         gr.ChatInterface(
             fn=chat,
             examples=[
-                "What do I need to do to get the certificate?",
-                "Why would I run a model locally with Ollama?",
-                "How should I choose a chunk size for RAG?",
+                "Which attack should I use against a Type B ghost?",
+                "How does the player unlock the Locked Room?",
+                "Who is Nancie and what does she drop?",
             ],
         )
-    with gr.Tab("Study history"):
+    with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
-        history_df = gr.Dataframe(headers=["When", "Question", "Sources used", "Found in course?"],
+        history_df = gr.Dataframe(headers=["When", "Question", "Sections used", "Found in GDD?"],
                                   value=history_table, interactive=False, wrap=True)
-        gr.Markdown("### Material you've studied most")
-        topics_df = gr.Dataframe(headers=["Course file", "Questions"], value=topics_table,
+        gr.Markdown("### Most asked-about files")
+        topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
 

@@ -20,7 +20,7 @@ class StudyLog:
                    asked_at TEXT NOT NULL,
                    question TEXT NOT NULL,
                    sources TEXT NOT NULL,      -- comma-separated file names
-                   answered INTEGER NOT NULL   -- 0 if not found in course material
+                   answered INTEGER NOT NULL   -- 0 if not found in the docs
                )"""
         )
         self.conn.commit()
@@ -40,7 +40,7 @@ class StudyLog:
         ).fetchall()
 
     def source_counts(self) -> list[tuple[str, int]]:
-        """How often each course file came up in your questions."""
+        """How often each file came up in your questions."""
         counts: dict[str, int] = {}
         for (sources,) in self.conn.execute("SELECT sources FROM questions"):
             for s in filter(None, (x.strip() for x in sources.split(","))):

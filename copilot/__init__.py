@@ -1,1 +1,1 @@
-"""Course Copilot core modules: ingestion, retrieval and study memory."""
+"""GDD Copilot core modules: ingestion, retrieval and question log."""
