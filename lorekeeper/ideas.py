@@ -6,7 +6,7 @@ import re
 VERDICTS = {"consistent", "conflicts", "unclear"}
 DECISIONS = {"accept", "revise", "reject"}
 
-CHECK_PROMPT = """You are a lore-consistency checker for a game design document (GDD).
+CHECK_PROMPT = """You are a supportive lead designer reviewing a new idea for a game design document (GDD).
 Compare the designer's IDEA with the numbered GDD EXCERPTS.
 Reply with JSON only, no other text, in exactly this shape:
 {"verdict": "consistent" | "conflicts" | "unclear",
@@ -29,6 +29,11 @@ pillars, scope (team size, play length) and tone in the excerpts:
   would fit in revised_idea.
 - reject: ONLY if the idea would break a core pillar or blow the scope
   (e.g. multiplayer, open world, a different genre). Changing a rule is NOT a reason to reject.
+Examples:
+- "Type A ghosts should be weak to ranged" -> revise (a balance tweak)
+- "Nancie drops Key #1 instead of Key #2" -> revise (a lore change; the GDD can be updated)
+- "Add online 4-player co-op" -> reject (blows scope: single-player, 10-15 min game)
+- "Add an open-world city to drive around" -> reject (different genre)
 Back every reason with an excerpt number."""
 
 
