@@ -8,7 +8,7 @@ Ask questions about the course and get answers grounded in the course slides and
 | Step | What | Status |
 |------|------|--------|
 | 1 | Gradio chat UI + Groq LLM | Done |
-| 2 | RAG over `docs/` with slide citations, study memory | Planned |
+| 2 | RAG over `docs/` with source citations, study log | Done |
 | 3 | Quiz and "weak topics" tools, exposed via MCP | Planned |
 | 4 | Evaluations, demo script | Planned |
 
@@ -24,6 +24,26 @@ python app.py
 ```
 
 Then open the local URL Gradio prints (usually http://127.0.0.1:7860).
+
+## How it works
+
+```
+question ──► retriever (BM25 over docs/) ──► top 5 excerpts, numbered [1]..[5]
+                                                  │
+                              system prompt + recent chat + excerpts
+                                                  ▼
+                                          Groq LLM answers, citing [n]
+                                                  ▼
+                       app lists the cited sources and saves the question to study_log.db
+```
+
+- `copilot/ingest.py` splits PDFs into one chunk per page and Markdown into heading sections, so every
+  answer can point to e.g. `Day5_Integrated_AI_Local_AI.pdf (p.15)`.
+- `copilot/retriever.py` uses BM25 keyword search by default (offline, no model download). Set
+  `RETRIEVER=embeddings` in `.env` to use sentence-transformers semantic search instead.
+- If the excerpts don't contain the answer, the model must say *"I couldn't find this in the course
+  material."* and label anything else as general knowledge.
+- `copilot/memory.py` keeps a SQLite study log, shown in the **Study history** tab.
 
 ## Knowledge base
 
