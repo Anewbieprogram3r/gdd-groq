@@ -4,6 +4,7 @@ import json
 import re
 
 VERDICTS = {"consistent", "conflicts", "unclear"}
+DECISIONS = {"accept", "revise", "reject"}
 
 CHECK_PROMPT = """You are a lore-consistency checker for a game design document (GDD).
 Compare the designer's IDEA with the numbered GDD EXCERPTS.
@@ -11,12 +12,19 @@ Reply with JSON only, no other text, in exactly this shape:
 {"verdict": "consistent" | "conflicts" | "unclear",
  "summary": "one or two sentences",
  "conflicts": [{"idea_says": "...", "gdd_says": "...", "excerpt": <excerpt number>}],
- "new_elements": ["things the idea adds that the GDD doesn't mention"]}
+ "new_elements": ["things the idea adds that the GDD doesn't mention"],
+ "design": {"decision": "accept" | "revise" | "reject",
+            "reasons": [{"reason": "...", "excerpt": <excerpt number>}],
+            "revised_idea": "only for revise: the idea rewritten so it fits"}}
 A conflict means the idea changes or contradicts a fact the excerpts state
 (e.g. a number, who drops what, which attack works). Cite its excerpt number.
 Adding something new the GDD doesn't mention is NOT a conflict: list it in
 new_elements and use "consistent".
-Use "unclear" only if the excerpts are unrelated to the idea."""
+Use "unclear" only if the excerpts are unrelated to the idea.
+Then review the idea as a lead designer. Judge it against the game's pillars,
+scope (team size, play length) and tone in the excerpts:
+accept = fits well; revise = good core but needs changes; reject = clearly out of
+scope or against the pillars. Back every reason with an excerpt number."""
 
 
 def parse_json(raw: str) -> dict:
@@ -27,10 +35,25 @@ def parse_json(raw: str) -> dict:
     return json.loads(raw[start:end + 1])   # include the closing }
 
 
+def cite(items, hits):
+    """Keep only items whose "excerpt" points at a real hit, adding its "source"."""
+    kept = []
+    for item in items:
+        try:
+            n = int(str(item.get("excerpt")).strip("[] "))
+        except ValueError:
+            continue
+        if 1 <= n <= len(hits):
+            item["source"] = hits[n - 1][0].citation
+            kept.append(item)
+    return kept
+
+
 def check_idea(idea, retriever, llm, k=8):
     # A: retrieve; stop early if nothing matches
     result = {"verdict": "unclear", "summary": "", "conflicts": [],
-              "new_elements": [], "error": None}
+              "new_elements": [], "error": None,
+              "design": {"decision": "unclear", "reasons": [], "revised_idea": ""}}
     hits = retriever.search(idea, k)
     if not hits:
         result["summary"] = "Nothing in the GDD relates to this idea."
@@ -57,14 +80,20 @@ def check_idea(idea, retriever, llm, k=8):
     result["summary"] = data.get("summary", "")
     result["new_elements"] = data.get("new_elements", [])
 
-    for c in data.get("conflicts", []):
-        try:
-            n = int(str(c.get("excerpt")).strip("[] "))
-        except ValueError:
-            continue
-        if 1 <= n <= len(hits):
-            c["source"] = hits[n - 1][0].citation
-            result["conflicts"].append(c)
+    result["conflicts"] = cite(data.get("conflicts", []), hits)
+
+    design = data.get("design") or {}
+    reasons = [{"reason": r.get("reason", ""), "source": r["source"]}
+               for r in cite(design.get("reasons", []), hits)]
+    decision = design.get("decision")
+    if decision not in DECISIONS:
+        decision = "unclear"
+    if decision == "reject" and not reasons:      # rejecting needs evidence
+        decision = "revise"
+    if decision == "accept" and result["conflicts"]:  # can't accept a lore clash
+        decision = "revise"
+    result["design"] = {"decision": decision, "reasons": reasons,
+                        "revised_idea": design.get("revised_idea", "") if decision == "revise" else ""}
 
     verdict = data.get("verdict")
     if verdict not in VERDICTS:

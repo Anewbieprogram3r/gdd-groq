@@ -146,6 +146,15 @@ def run_check(idea):
         lines.append(f"- **Idea:** {c['idea_says']}\n  **GDD:** {c['gdd_says']}  _({c['source']})_")
     if r["new_elements"]:
         lines.append("**New things this idea adds:** " + ", ".join(r["new_elements"]))
+
+    d = r["design"]
+    design_badge = {"accept": "✅ Accept", "revise": "✏️ Revise", "reject": "❌ Reject",
+                    "unclear": "❔ No design verdict"}[d["decision"]]
+    lines.append(f"### Design review: {design_badge}")
+    for reason in d["reasons"]:
+        lines.append(f"- {reason['reason']}  _({reason['source']})_")
+    if d["revised_idea"]:
+        lines.append(f"**Suggested revision:** {d['revised_idea']}")
     return "\n\n".join(lines), r
 
 def suggest_fix(idea, r):
@@ -198,7 +207,8 @@ with gr.Blocks(title="LoreKeeper") as demo:
         upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
     
     with gr.Tab("Idea workshop"):
-        gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD and cites any clashes.")
+        gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD for lore clashes, "
+                    "then reviews it as a lead designer (accept / revise / reject).")
         idea_box = gr.Textbox(label="Your idea", lines=3,
                               placeholder="e.g. Add a third key hidden in the attic that opens the Locked Room.")
         check_btn = gr.Button("Check idea", variant="primary")
