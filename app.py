@@ -131,7 +131,6 @@ def add_documents(files):
 
 def call_llm(messages):
     response = client.chat.completions.create(model = MODEL, messages = messages, temperature=0.2, max_tokens =1024)
-    print("RAW:", response.choices[0].message.content)
     return response.choices[0].message.content or ""
 
 def run_check(idea):
