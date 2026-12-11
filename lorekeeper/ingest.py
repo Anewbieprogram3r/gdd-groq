@@ -91,7 +91,7 @@ LOADERS = {".pdf": load_pdf, ".md": load_markdown, ".txt": load_text}
 
 def load_docs(folder: str | Path = "docs") -> list[Chunk]:
     chunks: list[Chunk] = []
-    for path in sorted(Path(folder).iterdir()):
+    for path in sorted(Path(folder).rglob("*")):
         loader = LOADERS.get(path.suffix.lower())
         if loader:
             chunks.extend(loader(path))
