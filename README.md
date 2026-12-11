@@ -1,16 +1,19 @@
-# Course Copilot
+# GDD Copilot
 
-A study assistant for the **AI Applications Development** bootcamp (DigiPen Singapore, Dec 2026).
-Ask questions about the course and get answers grounded in the course slides and lab notes.
+An AI assistant for a **game design document (GDD)**. Ask questions about your game's story, mechanics,
+levels, UI or audio and get answers grounded in the GDD, with a citation to the exact section.
+
+The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-clear action game
+(GAM200, team SofaSpuds).
 
 ## Status
 
 | Step | What | Status |
 |------|------|--------|
 | 1 | Gradio chat UI + Groq LLM | Done |
-| 2 | RAG over `docs/` with slide citations, study memory | Planned |
-| 3 | Quiz and "weak topics" tools, exposed via MCP | Planned |
-| 4 | Evaluations, demo script | Planned |
+| 2 | RAG over `docs/` with section citations, question log | Done |
+| 3 | Lore consistency checker and quest/item drafter tools, exposed via MCP | Planned |
+| 4 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Run it
 
@@ -25,13 +28,33 @@ python app.py
 
 Then open the local URL Gradio prints (usually http://127.0.0.1:7860).
 
-## Knowledge base
+## How it works
 
-`docs/` holds the course material the app will search in step 2: the syllabus, the Day 1 and Day 5 slides,
-and the Day 1, 3 and 4 lab notebooks converted to Markdown. Drop more slide PDFs in there as they are released.
+```
+question ──► retriever (BM25 over docs/) ──► top 5 excerpts, numbered [1]..[5]
+                                                  │
+                              system prompt + recent chat + excerpts
+                                                  ▼
+                                          Groq LLM answers, citing [n]
+                                                  ▼
+                   app lists the cited GDD sections and saves the question to study_log.db
+```
+
+- `copilot/ingest.py` splits Markdown by heading, so citations read like
+  `Levels > Level 04 Master Bedroom > Nancie`. PDFs are split per page.
+- `copilot/retriever.py` uses BM25 keyword search by default (offline, no model download). Set
+  `RETRIEVER=embeddings` in `.env` to use sentence-transformers semantic search instead.
+- If the excerpts don't contain the answer, the model must say *"I couldn't find this in the design
+  document."* and label anything else as a suggestion, so it never passes off invented design as canon.
+- `copilot/memory.py` keeps a SQLite log of questions, shown in the **Question log** tab.
+
+## Use your own GDD
+
+Put `.md`, `.txt` or `.pdf` files in `docs/` and restart. Markdown with `#` headings gives the best citations.
 
 ## Responsible AI notes
 
 - API keys live in `.env`, which is git-ignored.
-- Only course material is used as the knowledge base; no personal data.
-- The assistant is told to say when it is unsure rather than guess.
+- The example GDD had its cover page (team member names) removed before being added here.
+  Art pages are images, so their content isn't searchable.
+- The assistant is told to say when something isn't in the GDD rather than guess.

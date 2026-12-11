@@ -10,3 +10,4 @@ chroma*/
 build/
 *.sqlite3
 *.db
+study_log.db
