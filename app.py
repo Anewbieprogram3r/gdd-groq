@@ -16,6 +16,7 @@ from lorekeeper.ingest import load_docs
 from lorekeeper.memory import StudyLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
+from lorekeeper.ideas import check_idea
 
 load_dotenv()
 
@@ -123,24 +124,54 @@ def add_documents(files):
     retriever = make_retriever(chunks, RETRIEVER)
     return f"{message} Knowledge base now has {len(chunks)} chunks."
 
+def call_llm(messages):
+    response = client.chat.completions.create(model = MODEL, messages = messages, temperature=0.2, max_tokens =1024)
+    return response.choices[0].message.content or ""
+
+def run_check(idea):
+    if not idea.strip():
+        return "Type an idea first"
+    r = check_idea(idea,retriever, call_llm, TOP_K)
+    if r["error"]:
+        return f"⚠️ {r['error']}"
+    badge = {"consistent": "✅ Consistent", "conflicts": "❌ Conflicts",
+             "unclear": "❔ Unclear"}[r["verdict"]]
+    lines = [f"## {badge}", r["summary"]]
+    for c in r["conflicts"]:
+        lines.append(f"- **Idea:** {c['idea_says']}\n  **GDD:** {c['gdd_says']}  _({c['source']})_")
+    if r["new_elements"]:
+        lines.append("**New things this idea adds:** " + ", ".join(r["new_elements"]))
+    return "\n\n".join(lines)
+
+
 with gr.Blocks(title="LoreKeeper") as demo:
     gr.Markdown("# LoreKeeper\nAsk anything about the game design document. "
                 "Answers come from the files in `docs/` and cite the section they used.")
+    
     with gr.Tab("Chat"):
         gr.ChatInterface(
             fn=chat,
             examples=[
-                "Which attack should I use against a Type B ghost?",
-                "How does the player unlock the Locked Room?",
-                "Who is Nancie and what does she drop?",
+                "What is the core gameplay loop?",
+                "Who are the main enemies and how do you beat them?",
+                "How does the player progress through the levels?",
             ],
         )
+    
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt). They're added to the knowledge base right away.")
         upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt",".docx"])
         upload_btn = gr.Button("Add knowledge base", variant="primary")
         upload_status = gr.Markdown()
         upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
+    
+    with gr.Tab("Idea workshop"):
+        gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD and cites any clashes.")
+        idea_box = gr.Textbox(label="Your idea", lines=3,
+                              placeholder="e.g. Add a third key hidden in the attic that opens the Locked Room.")
+        check_btn = gr.Button("Check idea", variant="primary")
+        check_out = gr.Markdown()
+        check_btn.click(run_check, inputs=idea_box, outputs=check_out)
 
     with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
@@ -150,6 +181,8 @@ with gr.Blocks(title="LoreKeeper") as demo:
         topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
+
+
 
 if __name__ == "__main__":
     demo.launch()

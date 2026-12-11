@@ -11,8 +11,11 @@ Reply with JSON only, no other text, in exactly this shape:
  "summary": "one or two sentences",
  "conflicts": [{"idea_says": "...", "gdd_says": "...", "excerpt": <excerpt number>}],
  "new_elements": ["things the idea adds that the GDD doesn't mention"]}
-Only report a conflict if an excerpt clearly contradicts the idea, and cite its number.
-If the excerpts don't cover the idea, use "unclear"."""
+A conflict means the idea changes or contradicts a fact the excerpts state
+(e.g. a number, who drops what, which attack works). Cite its excerpt number.
+Adding something new the GDD doesn't mention is NOT a conflict: list it in
+new_elements and use "consistent".
+Use "unclear" only if the excerpts are unrelated to the idea."""
 
 
 def parse_json(raw: str) -> dict:
@@ -54,8 +57,11 @@ def check_idea(idea, retriever, llm, k=8):
     result["new_elements"] = data.get("new_elements", [])
 
     for c in data.get("conflicts", []):
-        n = c.get("excerpt")
-        if isinstance(n, int) and 1 <= n <= len(hits):
+        try:
+            n = int(str(c.get("excerpt")).strip("[] "))
+        except ValueError:
+            continue
+        if 1 <= n <= len(hits):
             c["source"] = hits[n - 1][0].citation
             result["conflicts"].append(c)
 
