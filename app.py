@@ -162,7 +162,8 @@ def suggest_fix(idea, r):
         return "No conflicts to fix.", None
     if r["design"]["decision"] == "reject":
         return "This idea was rejected in the design review, so the GDD won't be changed for it.", None
-    fix = propose_fix(idea, r["conflicts"][0], chunks, call_llm)
+    target = r["design"]["revised_idea"] or idea   
+    fix = propose_fix(target, r["conflicts"][0], chunks, call_llm)
     if fix["error"]:
         return f"⚠️ {fix['error']}", None
     preview = (f"**File:** {fix['file']}\n\n**Before:**\n> {fix['before']}\n\n"
