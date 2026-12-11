@@ -154,3 +154,15 @@ def test_prompt_contains_idea_and_numbered_excerpts(retriever):
     assert IDEA in user_turn
     assert "[1]" in user_turn
     assert "Locked Room requires 2 keys" in user_turn
+
+
+def test_excerpt_number_given_as_text_still_counts(retriever):
+    """Real models often write "excerpt": "1" or "[1]" instead of the number 1."""
+    for excerpt in ["1", "[1]", " 1 "]:
+        llm = FakeLLM({"verdict": "conflicts", "summary": "x",
+                       "conflicts": [{"idea_says": "a", "gdd_says": "b", "excerpt": excerpt}],
+                       "new_elements": []})
+        result = check_idea(IDEA, retriever, llm)
+
+        assert result["verdict"] == "conflicts", excerpt
+        assert result["conflicts"][0]["source"].startswith("gdd.md (")
