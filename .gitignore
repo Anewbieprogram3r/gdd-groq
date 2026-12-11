@@ -1,0 +1,12 @@
+.env
+venv/
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.gradio/
+# vector stores built at runtime (step 2)
+chroma*/
+build/
+*.sqlite3
+*.db
