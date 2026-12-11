@@ -21,10 +21,15 @@ A conflict means the idea changes or contradicts a fact the excerpts state
 Adding something new the GDD doesn't mention is NOT a conflict: list it in
 new_elements and use "consistent".
 Use "unclear" only if the excerpts are unrelated to the idea.
-Then review the idea as a lead designer. Judge it against the game's pillars,
-scope (team size, play length) and tone in the excerpts:
-accept = fits well; revise = good core but needs changes; reject = clearly out of
-scope or against the pillars. Back every reason with an excerpt number."""
+Then review the idea as a supportive lead designer. Judge it against the game's
+pillars, scope (team size, play length) and tone in the excerpts:
+- accept: fits the pillars and scope as written.
+- revise: the DEFAULT for most ideas. Use it for tweaks to existing rules or numbers,
+  balance changes, lore clashes, or ideas that need trimming. Put a version that
+  would fit in revised_idea.
+- reject: ONLY if the idea would break a core pillar or blow the scope
+  (e.g. multiplayer, open world, a different genre). Changing a rule is NOT a reason to reject.
+Back every reason with an excerpt number."""
 
 
 def parse_json(raw: str) -> dict:

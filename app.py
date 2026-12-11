@@ -160,6 +160,8 @@ def run_check(idea):
 def suggest_fix(idea, r):
     if not r or not r["conflicts"]:
         return "No conflicts to fix.", None
+    if r["design"]["decision"] == "reject":
+        return "This idea was rejected in the design review, so the GDD won't be changed for it.", None
     fix = propose_fix(idea, r["conflicts"][0], chunks, call_llm)
     if fix["error"]:
         return f"⚠️ {fix['error']}", None
