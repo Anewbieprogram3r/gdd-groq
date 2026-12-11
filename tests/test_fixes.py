@@ -103,3 +103,42 @@ def test_prompt_contains_idea_conflict_and_section_text():
     assert IDEA in user_turn
     assert "requires 2 keys" in user_turn
     assert LOCKED.text in user_turn
+
+
+# ---------- real-model quirks (seen live with qwen2.5:3b) ----------
+
+SPACED = Chunk("#### Nancie\n\nReward:\n\n- Drops Key #2 upon defeat.\n\n- Together with Key #1, "
+               "this unlocks the Locked Room.\n\nThe Owner’s Wife guards the shrine.",
+               "gdd.md", "Levels > Nancie")
+SPACED_CONFLICT = {"idea_says": "drop Key #1", "gdd_says": "Drops Key #2", "source": SPACED.citation}
+
+
+def test_quote_with_missing_blank_lines_still_matches():
+    """Models often drop blank lines / join wrapped lines. Match ignoring whitespace,
+    and hand apply_edit the REAL text from the section."""
+    reply = {"before": "Reward:\n- Drops Key #2 upon defeat.",
+             "after": "Reward:\n- Drops Key #1 upon defeat."}
+    result = propose_fix(IDEA, SPACED_CONFLICT, [SPACED], FakeLLM(reply))
+
+    assert result["error"] is None
+    assert result["before"] == "Reward:\n\n- Drops Key #2 upon defeat."   # exact text from the file
+    assert result["before"] in SPACED.text
+
+
+def test_straight_apostrophe_matches_curly_one():
+    reply = {"before": "The Owner's Wife guards the shrine.",
+             "after": "The Owner's Wife guards the attic."}
+    result = propose_fix(IDEA, SPACED_CONFLICT, [SPACED], FakeLLM(reply))
+
+    assert result["error"] is None
+    assert result["before"] == "The Owner’s Wife guards the shrine."
+
+
+def test_json_keys_with_stray_whitespace_are_accepted():
+    """Seen live: {"before": "...", "\\nafter": "...", "\\nreason": "..."}"""
+    reply = '{"before": "requires 2 keys", "\\nafter": "requires 3 keys", "\\nreason": "x"}'
+    result = propose_fix(IDEA, CONFLICT, CHUNKS, FakeLLM(reply))
+
+    assert result["error"] is None
+    assert result["after"] == "requires 3 keys"
+    assert result["reason"] == "x"
