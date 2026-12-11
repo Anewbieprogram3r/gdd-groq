@@ -85,8 +85,34 @@ def load_markdown(path: Path) -> list[Chunk]:
 def load_text(path: Path) -> list[Chunk]:
     return [Chunk(p, path.name, "") for p in _split_by_size(path.read_text(encoding="utf-8"))]
 
+def load_docx(path:Path) -> list[Chunk]:
+    from docx import Document
+    sections =[("",[])]
+    stack = []
+    for para in Document(str(path)).paragraphs:
+        text = para.text.strip()
+        style = para.style.name
+        if not text or style == "Title":
+            continue
+        if style.startswith("Heading"):
+            level = int(style.split()[-1])
+            stack = [(lv, t) for lv, t in stack if lv < level] + [(level, text)]
+            path_str = " > ".join (t for lv, t in stack)
+            sections.append((path_str,[text]))
+            continue
+        sections[-1][1].append(text)
+    chunks = []
+    for heading, lines in sections:
+        if len(lines) <= 1 and heading:
+            continue
+        for part in _split_by_size ("\n".join(lines)):
+            chunks.append(Chunk(part,path.name,heading))
+    return chunks
 
-LOADERS = {".pdf": load_pdf, ".md": load_markdown, ".txt": load_text}
+
+
+
+LOADERS = {".pdf": load_pdf, ".md": load_markdown, ".txt": load_text, ".docx": load_docx}
 
 
 def load_docs(folder: str | Path = "docs") -> list[Chunk]:
