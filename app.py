@@ -135,6 +135,13 @@ with gr.Blocks(title="LoreKeeper") as demo:
                 "Who is Nancie and what does she drop?",
             ],
         )
+    with gr.Tab("Documents"):
+        gr.Markdown("Upload extra GDD files (.pdf, .md, .txt). They're added to the knowledge base right away.")
+        upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt"])
+        upload_btn = gr.Button("Add knowledge base", variant="primary")
+        upload_status = gr.Markdown()
+        upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
+
     with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
         history_df = gr.Dataframe(headers=["When", "Question", "Sections used", "Found in GDD?"],
