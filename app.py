@@ -15,6 +15,7 @@ from openai import OpenAI
 from lorekeeper.ingest import load_docs
 from lorekeeper.memory import StudyLog
 from lorekeeper.retriever import make_retriever
+from lorekeeper.uploads import save_uploads
 
 load_dotenv()
 
@@ -23,6 +24,7 @@ PROVIDER = os.environ.get("PROVIDER", "ollama").lower()  # "ollama" or "groq"
 MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
+UPLOAD_DIR = "docs/uploads"
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
 
@@ -114,6 +116,12 @@ def history_table():
 def topics_table():
     return [[s, n] for s, n in study_log.source_counts()]
 
+def add_documents(files):
+    global chunks, retriever
+    message = save_uploads(files, UPLOAD_DIR)
+    chunks = load_docs("docs")
+    retriever = make_retriever(chunks, RETRIEVER)
+    return f"{message} Knowledge base now has {len(chunks)} chunks."
 
 with gr.Blocks(title="LoreKeeper") as demo:
     gr.Markdown("# LoreKeeper\nAsk anything about the game design document. "
