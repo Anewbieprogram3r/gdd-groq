@@ -10,7 +10,7 @@ import re
 
 import gradio as gr
 from dotenv import load_dotenv
-from groq import Groq
+from openai import OpenAI
 
 from lorekeeper.ingest import load_docs
 from lorekeeper.memory import StudyLog
@@ -19,6 +19,8 @@ from lorekeeper.retriever import make_retriever
 load_dotenv()
 
 API_KEY = os.environ.get("GROQ_API_KEY")
+PROVIDER = os.environ.get("PROVIDER", "ollama").lower()  # "ollama" or "groq"
+MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
 MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 5            # chunks sent to the model per question
@@ -36,14 +38,23 @@ Answer using ONLY the numbered GDD excerpts provided with each question.
   You may then give a short general answer, clearly labelled "Suggestion (not in the GDD):".
 - Be concise. Use short paragraphs or bullet points."""
 
-if not API_KEY:
-    raise SystemExit("GROQ_API_KEY not found. Copy .env.example to .env and add your key.")
+def make_client():
+    """Return (client, model) for the chosen provider. Both speak the OpenAI API format."""
+    if PROVIDER == "ollama":
+        client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
+        return client, MODEL or "qwen2.5:3b"
+    if PROVIDER == "groq":
+        if not API_KEY:
+            raise SystemExit("GROQ_API_KEY not found. Add it to .env or use PROVIDER=ollama.")
+        client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=API_KEY)
+        return client, MODEL or "qwen/qwen3.8-27b"
+    raise SystemExit(f"Unknown PROVIDER '{PROVIDER}'. Use 'ollama' or 'groq'.")
+client, MODEL = make_client()
 
-client = Groq(api_key=API_KEY)
 chunks = load_docs("docs")
 retriever = make_retriever(chunks, RETRIEVER)
 study_log = StudyLog()
-print(f"Loaded {len(chunks)} chunks from docs/ using {RETRIEVER} retrieval")
+print(f"Using {PROVIDER} ({MODEL}). Loaded {len(chunks)} chunks from docs/ using {RETRIEVER} retrieval")
 
 
 def build_context(hits) -> str:
