@@ -74,8 +74,11 @@ def check_idea(idea, retriever, llm, k=8):
     return result
 
 FIX_PROMPT = """Rewrite part of a GDD section so it agrees with the designer's new idea.
-Reply with JSON only: {"before": "exact text copied from the SECTION", "after": "the rewritten text", "reason": "one sentence"}
-"before" must be copied exactly, character for character, from the SECTION."""
+Reply with JSON only: {"before": "...", "after": "...", "reason": "one sentence"}
+Rules for "before":
+- copy ONE short line from the SECTION, exactly as written (same punctuation and symbols)
+- do not join lines, paraphrase, or add list dashes
+"after" is that same line rewritten."""
 
 
 def propose_fix(idea, conflict, chunks, llm):

@@ -11,12 +11,15 @@ import re
 import gradio as gr
 from dotenv import load_dotenv
 from openai import OpenAI
+from pathlib import Path
 
 from lorekeeper.ingest import load_docs
 from lorekeeper.memory import StudyLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
 from lorekeeper.ideas import check_idea
+from lorekeeper.edits import apply_edit
+from lorekeeper.ideas import check_idea, propose_fix
 
 load_dotenv()
 
@@ -126,14 +129,15 @@ def add_documents(files):
 
 def call_llm(messages):
     response = client.chat.completions.create(model = MODEL, messages = messages, temperature=0.2, max_tokens =1024)
+    print("RAW:", response.choices[0].message.content)
     return response.choices[0].message.content or ""
 
 def run_check(idea):
     if not idea.strip():
-        return "Type an idea first"
-    r = check_idea(idea,retriever, call_llm, TOP_K)
+        return "Type an idea first.", None
+    r = check_idea(idea, retriever, call_llm, TOP_K)
     if r["error"]:
-        return f"⚠️ {r['error']}"
+        return f"⚠️ {r['error']}", None
     badge = {"consistent": "✅ Consistent", "conflicts": "❌ Conflicts",
              "unclear": "❔ Unclear"}[r["verdict"]]
     lines = [f"## {badge}", r["summary"]]
@@ -141,7 +145,34 @@ def run_check(idea):
         lines.append(f"- **Idea:** {c['idea_says']}\n  **GDD:** {c['gdd_says']}  _({c['source']})_")
     if r["new_elements"]:
         lines.append("**New things this idea adds:** " + ", ".join(r["new_elements"]))
-    return "\n\n".join(lines)
+    return "\n\n".join(lines), r
+
+def suggest_fix(idea, r):
+    if not r or not r["conflicts"]:
+        return "No conflicts to fix.", None
+    fix = propose_fix(idea, r["conflicts"][0], chunks, call_llm)
+    if fix["error"]:
+        return f"⚠️ {fix['error']}", None
+    preview = (f"**File:** {fix['file']}\n\n**Before:**\n> {fix['before']}\n\n"
+               f"**After:**\n> {fix['after']}\n\n_{fix['reason']}_")
+    return preview, fix
+
+
+def apply_fix(fix):
+    global chunks, retriever
+    if not fix:
+        return "Suggest a fix first."
+    path = next(Path("docs").rglob(fix["file"]), None)
+    if path is None:
+        return f"⚠️ Couldn't find {fix['file']} in docs/."
+    try:
+        message = apply_edit(path, fix["before"], fix["after"], root="docs")
+    except ValueError as exc:
+        return f"⚠️ {exc}"
+    chunks = load_docs("docs")
+    retriever = make_retriever(chunks, RETRIEVER)
+    return f"✅ {message} Knowledge base reloaded ({len(chunks)} chunks)."
+
 
 
 with gr.Blocks(title="LoreKeeper") as demo:
@@ -171,7 +202,16 @@ with gr.Blocks(title="LoreKeeper") as demo:
                               placeholder="e.g. Add a third key hidden in the attic that opens the Locked Room.")
         check_btn = gr.Button("Check idea", variant="primary")
         check_out = gr.Markdown()
-        check_btn.click(run_check, inputs=idea_box, outputs=check_out)
+        check_state = gr.State()
+        fix_state = gr.State()
+        check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
+        with gr.Row():
+            fix_btn = gr.Button("Suggest fix")
+            apply_btn = gr.Button("Apply to GDD", variant="stop")
+        fix_out = gr.Markdown()
+        apply_out = gr.Markdown()
+        fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
+        apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
 
     with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
