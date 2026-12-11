@@ -21,9 +21,8 @@ load_dotenv()
 API_KEY = os.environ.get("GROQ_API_KEY")
 PROVIDER = os.environ.get("PROVIDER", "ollama").lower()  # "ollama" or "groq"
 MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
-MODEL = os.environ.get("GROQ_MODEL", "qwen/qwen3.8-27b")
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
-TOP_K = 5            # chunks sent to the model per question
+TOP_K = 8            # chunks sent to the model per question
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
 
