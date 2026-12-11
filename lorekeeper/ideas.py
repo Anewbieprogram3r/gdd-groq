@@ -1,6 +1,7 @@
 """Idea workshop: check a new design idea against the GDD."""
 
 import json
+import re
 
 VERDICTS = {"consistent", "conflicts", "unclear"}
 
@@ -81,6 +82,18 @@ Rules for "before":
 "after" is that same line rewritten."""
 
 
+def find_quote(text, quote):
+    """Find `quote` in `text`, ignoring spacing/line-break differences and ' vs ’.
+    Returns the REAL text from `text` (so apply_edit can find it), or None."""
+    words = quote.split()
+    if not words:
+        return None
+    pattern = r"\s+".join(re.escape(w) for w in words)
+    pattern = pattern.replace("'", "['\u2019]")
+    match = re.search(pattern, text)
+    return match.group(0) if match else None
+
+
 def propose_fix(idea, conflict, chunks, llm):
     result = {"file": "", "before": "", "after": "", "reason": "", "error": None}
 
@@ -109,12 +122,13 @@ def propose_fix(idea, conflict, chunks, llm):
         return result
 
     # D: safety checks
-    before = str(data.get("before", ""))
+    data = {str(k).strip(): v for k, v in data.items()}   # "\nafter" -> "after"
     after = str(data.get("after", ""))
-    if not before.strip() or before not in chunk.text:
+    before = find_quote(chunk.text, str(data.get("before", "")))
+    if before is None:
         result["error"] = "The model didn't quote the GDD exactly, so the fix can't be applied safely."
         return result
-    if not after.strip() or after == before:
+    if not after.strip() or after.split() == before.split():
         result["error"] = "The model didn't suggest an actual change."
         return result
 

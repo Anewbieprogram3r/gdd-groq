@@ -7,6 +7,7 @@ Every question is saved to a local log.
 
 import os
 import re
+import sys
 
 import gradio as gr
 from dotenv import load_dotenv
@@ -17,7 +18,6 @@ from lorekeeper.ingest import load_docs
 from lorekeeper.memory import StudyLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
-from lorekeeper.ideas import check_idea
 from lorekeeper.edits import apply_edit
 from lorekeeper.ideas import check_idea, propose_fix
 
@@ -25,6 +25,8 @@ load_dotenv()
 
 API_KEY = os.environ.get("GROQ_API_KEY")
 PROVIDER = os.environ.get("PROVIDER", "ollama").lower()  # "ollama" or "groq"
+if "--provider" in sys.argv:  # command line wins over .env
+    PROVIDER = sys.argv[sys.argv.index("--provider") + 1].lower()
 MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
