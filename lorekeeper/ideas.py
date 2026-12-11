@@ -72,3 +72,50 @@ def check_idea(idea, retriever, llm, k=8):
         verdict = "unclear"
     result["verdict"] = verdict
     return result
+
+FIX_PROMPT = """Rewrite part of a GDD section so it agrees with the designer's new idea.
+Reply with JSON only: {"before": "exact text copied from the SECTION", "after": "the rewritten text", "reason": "one sentence"}
+"before" must be copied exactly, character for character, from the SECTION."""
+
+
+def propose_fix(idea, conflict, chunks, llm):
+    result = {"file": "", "before": "", "after": "", "reason": "", "error": None}
+
+    # A: find the cited section; stop if it's not there
+    chunk = next((c for c in chunks if c.citation == conflict.get("source")), None)
+    if chunk is None:
+        result["error"] = "Couldn't find the cited GDD section."
+        return result
+    result["file"] = chunk.source
+
+    # B: build the prompt
+    messages = [
+        {"role": "system", "content": FIX_PROMPT},
+        {"role": "user", "content":
+            f"IDEA:\n{idea}\n\n"
+            f"CONFLICT: the idea says {conflict.get('idea_says')}, "
+            f"the GDD says {conflict.get('gdd_says')}\n\n"
+            f"SECTION ({chunk.citation}):\n{chunk.text}"},
+    ]
+
+    # C: call the model safely
+    try:
+        data = parse_json(llm(messages))
+    except Exception as exc:
+        result["error"] = f"Couldn't suggest a fix: {exc}"
+        return result
+
+    # D: safety checks
+    before = str(data.get("before", ""))
+    after = str(data.get("after", ""))
+    if not before.strip() or before not in chunk.text:
+        result["error"] = "The model didn't quote the GDD exactly, so the fix can't be applied safely."
+        return result
+    if not after.strip() or after == before:
+        result["error"] = "The model didn't suggest an actual change."
+        return result
+
+    result["before"] = before
+    result["after"] = after
+    result["reason"] = str(data.get("reason", ""))
+    return result
