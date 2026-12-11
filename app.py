@@ -1,5 +1,5 @@
 """
-LoreKeeper - an AI assistant for a game design document (GDD).
+GDD Copilot - an AI assistant for a game design document (GDD).
 
 Answers are grounded in the GDD files in docs/ (RAG) and cite the section they came from.
 Every question is saved to a local log.
@@ -12,10 +12,9 @@ import gradio as gr
 from dotenv import load_dotenv
 from groq import Groq
 
-from lorekeeper.checker import check_idea, to_markdown
-from lorekeeper.ingest import load_docs
-from lorekeeper.memory import StudyLog
-from lorekeeper.retriever import make_retriever
+from copilot.ingest import load_docs
+from copilot.memory import StudyLog
+from copilot.retriever import make_retriever
 
 load_dotenv()
 
@@ -26,7 +25,7 @@ TOP_K = 5            # chunks sent to the model per question
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
 
-SYSTEM_PROMPT = f"""You are LoreKeeper, an assistant for a game development team.
+SYSTEM_PROMPT = f"""You are GDD Copilot, an assistant for a game development team.
 You answer questions about the team's game design document (GDD): story, characters,
 mechanics, levels, UI and audio.
 
@@ -97,23 +96,6 @@ def chat(message: str, history: list[dict]) -> str:
     return answer + format_sources(hits, numbers)
 
 
-def llm_json(messages: list[dict]) -> str:
-    response = client.chat.completions.create(
-        model=MODEL, messages=messages, temperature=0, max_tokens=1024,
-        response_format={"type": "json_object"},
-    )
-    return response.choices[0].message.content or "{}"
-
-
-def check(idea: str) -> str:
-    if not idea.strip():
-        return "Describe a design idea first."
-    try:
-        return to_markdown(check_idea(idea, retriever, llm_json))
-    except Exception as exc:
-        return f"Sorry, the check failed: {exc}"
-
-
 def history_table():
     rows = study_log.recent(30)
     return [[t, q, s or "-", "yes" if a else "no"] for t, q, s, a in rows]
@@ -123,8 +105,8 @@ def topics_table():
     return [[s, n] for s, n in study_log.source_counts()]
 
 
-with gr.Blocks(title="LoreKeeper") as demo:
-    gr.Markdown("# LoreKeeper\nAsk anything about the game design document. "
+with gr.Blocks(title="GDD Copilot") as demo:
+    gr.Markdown("# GDD Copilot\nAsk anything about the game design document. "
                 "Answers come from the files in `docs/` and cite the section they used.")
     with gr.Tab("Chat"):
         gr.ChatInterface(
@@ -135,22 +117,6 @@ with gr.Blocks(title="LoreKeeper") as demo:
                 "Who is Nancie and what does she drop?",
             ],
         )
-    with gr.Tab("Check an idea"):
-        gr.Markdown("Propose a new quest, enemy, item or level change. LoreKeeper checks it "
-                    "against the GDD and points out contradictions, with sources.")
-        idea_box = gr.Textbox(label="Your idea", lines=4,
-                              placeholder="e.g. Add a third key hidden in the attic that opens the Locked Room.")
-        check_btn = gr.Button("Check against GDD", variant="primary")
-        gr.Examples(
-            examples=[
-                "Add a third key hidden in the attic that opens the Locked Room.",
-                "Type A ghosts should be weak to the knife.",
-                "Add a new Type B ghost in the kitchen that throws plates.",
-            ],
-            inputs=idea_box,
-        )
-        report = gr.Markdown()
-        check_btn.click(check, inputs=idea_box, outputs=report)
     with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
         history_df = gr.Dataframe(headers=["When", "Question", "Sections used", "Found in GDD?"],
