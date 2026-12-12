@@ -12,7 +12,7 @@ The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-cl
 |------|------|--------|
 | 1 | Gradio chat UI, local (Ollama) or cloud (Groq) LLM | Done |
 | 2 | RAG over `docs/` with section citations, question log | Done |
-| 3 | Upload tab (.pdf, .md, .txt, .docx), searchable immediately | Done |
+| 3 | Upload tab (.pdf, .md, .txt, .docx), searchable immediately; Clear uploads button | Done |
 | 4 | Idea workshop: lore check, design review (accept/revise/reject), safe GDD edits | Done |
 | 5 | Save answers + JSON / Markdown / Word export of the question log (buttons under the chat) | Done |
 | 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |

@@ -43,7 +43,8 @@ function, and the tests pass a fake one).
 - **Under the chat:** `download_json()`, `download_markdown()` and `download_docx()` write an
   export to the temp folder and reveal it in a file box; `clear_history()` wipes the log (with a
   warning above the button).
-- **Documents:** `add_documents()` saves uploads and rebuilds `chunks` and `retriever` (as globals)
+- **Documents:** `add_documents()` saves uploads and `clear_documents()` (Clear uploads, with a
+  warning) empties `docs/uploads/`; both rebuild `chunks` and `retriever` (as globals)
   so new files are searchable without a restart.
 - **Idea workshop:** `call_llm()` adapts the client to `llm(messages) -> str`. `run_check()` renders
   the review; `suggest_fix()` and `apply_fix()` drive the edit flow. The last review and the last
@@ -85,6 +86,9 @@ function, and the tests pass a fake one).
 ### `lorekeeper/uploads.py`
 - `save_uploads(files, upload_dir)` copies supported files (by `LOADERS`) into `docs/uploads/`
   (git-ignored, so uploaded GDDs are never committed) and reports what was added or skipped.
+- `clear_uploads(upload_dir)` deletes every file inside `docs/uploads/` (subfolders too), keeps the
+  folder, and never touches anything outside it, so the main GDD in `docs/` is safe. Deletion is
+  permanent: uploads and saved New GDDs are not in git.
 
 ### `lorekeeper/skeleton.py`: new GDDs from a pitch
 - `SECTIONS` is the template: Overview, Story, Characters, Core Gameplay Loop, Mechanics, Enemies,
@@ -112,6 +116,7 @@ function, and the tests pass a fake one).
 | `test_docx.py` | Word headings become citations |
 | `test_retriever.py` | ranking, stop words, empty knowledge base, no-match queries |
 | `test_upload.py` | supported vs skipped files, mixed batches, empty selection, missing folder |
+| `test_clear_uploads.py` | uploads removed (subfolders too), folder kept, files outside never touched, empty or missing folder |
 | `test_ideas.py` | JSON parsing, lore verdicts, made-up citations dropped, model errors |
 | `test_review.py` | design review rules (reject needs evidence, conflicts can't be accepted) |
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |

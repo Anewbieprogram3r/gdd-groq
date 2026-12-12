@@ -6,6 +6,7 @@ Tabs:
                  and cite the sections they used. Under the chat: download the saved
                  questions and answers (JSON / Markdown / Word) or clear them.
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
+                 Clear uploads empties docs/uploads/ (the main GDD in docs/ is kept).
 - Idea workshop: pitch an idea; get a lore check, a design review, and an optional GDD fix.
 - New GDD:       pitch a new game; get a GDD draft (TBD where unknown), save it to the
                  knowledge base as Markdown or Word, or just download it.
