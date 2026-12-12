@@ -107,7 +107,7 @@ class QuestionLog:
             lines.append(e["answer"]or "_(no answer saved)_") 
             lines.append("")
             if e["answered"]:
-                lines.append("Sources: " + ",".join(e["sources"]))
+                lines.append("Sources: " + ", ".join(e["sources"]))
             else:
                 lines.append("_Not found in the GDD_")
             lines.append("")

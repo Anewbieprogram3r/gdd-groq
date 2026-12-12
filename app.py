@@ -18,6 +18,7 @@ which is plain Python and covered by the tests in tests/.
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 import gradio as gr
@@ -54,7 +55,7 @@ Answer using ONLY the numbered GDD excerpts provided with each question.
 - Cite the excerpts you used with their numbers in square brackets, e.g. [1] or [2][4].
 - If the excerpts do not contain the answer, start your reply with exactly:
   "{NOT_FOUND}"
-  You may then give a short general answer, clearly labelled "Suggestion (not in the GDD):".
+  Then stop. Do not add general knowledge, guesses or suggestions.
 - Be concise. Use short paragraphs or bullet points."""
 
 
@@ -79,7 +80,6 @@ chunks = load_docs("docs")
 retriever = make_retriever(chunks, RETRIEVER)
 question_log = QuestionLog()
 print(f"Using {PROVIDER} ({MODEL}). Loaded {len(chunks)} chunks from docs/ using {RETRIEVER} retrieval")
-
 
 
 # ---------- Chat tab ----------
@@ -118,6 +118,9 @@ def format_sources(hits, numbers: list[int]) -> str:
 def chat(message: str, history: list[dict]) -> str:
     """Answer one chat message: retrieve, ask the model, add sources, log the question."""
     hits = retriever.search(message, TOP_K)
+    if not hits:
+        question_log.record(message, [], False, NOT_FOUND)
+        return NOT_FOUND
     try:
         response = client.chat.completions.create(
             model=MODEL,
@@ -131,15 +134,18 @@ def chat(message: str, history: list[dict]) -> str:
 
     answered = bool(hits) and not answer.strip().startswith(NOT_FOUND)
     if not answered:
-        question_log.record(message, [], False)
+        answer = NOT_FOUND
+        question_log.record(message, [], False, answer)
         return answer
     numbers = cited_numbers(answer, len(hits))
-    question_log.record(message, [hits[i - 1][0].source for i in numbers], True)
+    question_log.record(message, [hits[i - 1][0].source for i in numbers], True, answer)
     return answer + format_sources(hits, numbers)
 
 
-
 # ---------- Question log tab ----------
+
+EXPORT_DIR = Path(tempfile.gettempdir())   # exports go to a temp folder, not the repo
+
 
 def history_table():
     """Rows for the Question log table: when, question, files cited, found in GDD?"""
@@ -150,6 +156,22 @@ def history_table():
 def topics_table():
     """Rows for the "most asked-about files" table."""
     return [[s, n] for s, n in question_log.source_counts()]
+
+
+def download_json():
+    """Download JSON button: write the log and hand the file to Gradio."""
+    return str(question_log.export_json(EXPORT_DIR / "lorekeeper_qa.json"))
+
+
+def download_markdown():
+    """Download Markdown button."""
+    return str(question_log.export_markdown(EXPORT_DIR / "lorekeeper_qa.md"))
+
+
+def clear_history():
+    """Clear history button: wipe the log and refresh both tables."""
+    question_log.clear()
+    return history_table(), topics_table()
 
 
 # ---------- Documents tab ----------
@@ -251,8 +273,8 @@ with gr.Blocks(title="LoreKeeper") as demo:
         )
 
     with gr.Tab("Documents"):
-        gr.Markdown("Upload extra GDD files (.pdf, .md, .txt). They're added to the knowledge base right away.")
-        upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt",".docx"])
+        gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
+        upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt", ".docx"])
         upload_btn = gr.Button("Add knowledge base", variant="primary")
         upload_status = gr.Markdown()
         upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
@@ -282,7 +304,20 @@ with gr.Blocks(title="LoreKeeper") as demo:
         gr.Markdown("### Most asked-about files")
         topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
+
+        gr.Markdown("### Export")
+        json_btn = gr.Button("Download JSON", size="sm")
+        md_btn = gr.Button("Download Markdown", size="sm")
+        export_file = gr.File(label="Your export")
+
+        gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
+                    "question and answer. Download a copy first if you want to keep it.")
+        clear_btn = gr.Button("Clear history", variant="stop", size="sm")
+
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
+        json_btn.click(download_json, outputs=export_file)
+        md_btn.click(download_markdown, outputs=export_file)
+        clear_btn.click(clear_history, outputs=[history_df, topics_df])
 
 
 if __name__ == "__main__":
