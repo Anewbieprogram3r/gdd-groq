@@ -43,6 +43,7 @@ if "--provider" in sys.argv:  # command line wins over .env
 MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
+MAX_TOKENS = int(os.environ.get("MAX_TOKENS", 700))  # Groq free tier: 1000 output tokens/min
 UPLOAD_DIR = "docs/uploads"
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
@@ -126,7 +127,7 @@ def chat(message: str, history: list[dict]) -> str:
             model=MODEL,
             messages=build_messages(message, history, build_context(hits)),
             temperature=0.2,
-            max_tokens=1024,
+            max_tokens=MAX_TOKENS,
         )
         answer = response.choices[0].message.content or ""
     except Exception as exc:  # show API errors in the chat instead of crashing
@@ -170,6 +171,12 @@ def download_markdown():
     return gr.File(value=str(path), visible=True)
 
 
+def download_docx():
+    """Download Word button."""
+    path = question_log.export_docx(EXPORT_DIR / "lorekeeper_qa.docx")
+    return gr.File(value=str(path), visible=True)
+
+
 def clear_history():
     """Clear history button: wipe the saved log (press Refresh on the Question log tab to see it empty)."""
     question_log.clear()
@@ -191,7 +198,7 @@ def add_documents(files):
 
 def call_llm(messages):
     """The real model, in the shape lorekeeper/ideas.py expects: messages in, text out."""
-    response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0.2, max_tokens=1024)
+    response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0.2, max_tokens=MAX_TOKENS)
     return response.choices[0].message.content or ""
 
 
@@ -279,6 +286,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
             gr.Markdown("### Export saved questions and answers")
             json_btn = gr.Button("Download JSON", size="sm")
             md_btn = gr.Button("Download Markdown", size="sm")
+            docx_btn = gr.Button("Download Word", size="sm")
             export_file = gr.File(label="Your export", visible=False, height=80)
 
             gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
@@ -287,6 +295,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
             clear_status = gr.Markdown()
         json_btn.click(download_json, outputs=export_file)
         md_btn.click(download_markdown, outputs=export_file)
+        docx_btn.click(download_docx, outputs=export_file)
         clear_btn.click(clear_history, outputs=clear_status)
 
     with gr.Tab("Documents"):

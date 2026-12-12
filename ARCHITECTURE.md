@@ -93,6 +93,7 @@ function, and the tests pass a fake one).
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
+| `test_export_docx.py` | Word export: title, one Heading 2 per question, sources, Markdown cleaned up |
 
 Test data lives in `tests/fixtures/` or is generated in a temporary folder, never in `docs/`.
 Run everything with `python -m pytest`.

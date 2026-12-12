@@ -13,6 +13,7 @@ at `max_rows` entries (oldest are deleted first), so the file never grows withou
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -115,3 +116,25 @@ class QuestionLog:
         path.write_text("\n".join(lines),encoding="utf-8")
         return path
 
+    def export_docx(self, path) -> Path:
+        """Same content as export_markdown, as a Word file (python-docx)."""
+        from docx import Document
+        doc = Document()
+        doc.add_heading("LoreKeeper Q&A log", 0)
+        for e in self.entries():
+            doc.add_heading(e["question"], 2)
+            doc.add_paragraph().add_run(e["asked_at"]).italic = True
+            doc.add_paragraph(plain(e["answer"]) or "(no answer saved)")
+            if e["answered"]:
+                doc.add_paragraph("Sources: " + ", ".join(e["sources"]))
+            else:
+                doc.add_paragraph("Not found in the GDD")
+        path = Path(path)
+        doc.save(path)
+        return path
+
+
+def plain(text: str) -> str:
+    """Turn the model's Markdown into plain text for Word: bullets become •, bold markers go."""
+    text = re.sub(r"^(\s*)[*-]\s+", r"\1• ", text or "", flags=re.M)
+    return text.replace("**", "").replace("__", "")

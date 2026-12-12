@@ -67,3 +67,12 @@ def test_empty_log_still_exports(tmp_path):
     doc = Document(str(log.export_docx(tmp_path / "e.docx")))
     assert "LoreKeeper" in "\n".join(p.text for p in doc.paragraphs)
     assert not [p for p in doc.paragraphs if p.style.name == "Heading 2"]
+
+
+def test_markdown_in_answers_is_cleaned_up(tmp_path):
+    log = QuestionLog(tmp_path / "md.db")
+    log.record("Enemies?", ["gdd.md"], True, answer="**Ghosts**\n*   **Nancie:** miniboss [1]\n- Owner")
+    text = all_text(log.export_docx(tmp_path / "md.docx"))
+    assert "**" not in text
+    assert "• Nancie: miniboss [1]" in text
+    assert "• Owner" in text
