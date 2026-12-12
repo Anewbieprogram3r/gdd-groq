@@ -166,3 +166,41 @@ def test_never_overwrites(tmp_path):
     assert first.read_text(encoding="utf-8") == "my edits"
     assert second.name == "Cozy_Cats_GDD_2.md"
     assert third.name == "Cozy_Cats_GDD_3.md"
+
+
+# ---------- save_docx (Download Word) ----------
+#   save_docx(skel, path) -> Path
+#   Title heading (level 0), one "Heading 2" per section in template order, then the content.
+#   "- item" lines become Word bullets ("List Bullet" style) without the "- ".
+
+from docx import Document
+
+from lorekeeper.skeleton import save_docx
+
+
+def test_docx_has_title_and_every_section_heading(tmp_path):
+    path = save_docx(sample_skeleton(), tmp_path / "cozy.docx")
+    assert path == tmp_path / "cozy.docx"
+    doc = Document(str(path))
+    assert doc.paragraphs[0].text == "Cozy Cats"
+    assert [p.text for p in doc.paragraphs if p.style.name == "Heading 2"] == SECTIONS
+
+
+def test_docx_dash_lines_become_bullets(tmp_path):
+    skel = make_skeleton(PITCH, FakeLLM(reply(Characters=["Mochi, a grumpy cat", "Ren, the owner"])))
+    doc = Document(str(save_docx(skel, tmp_path / "c.docx")))
+    bullets = [p.text for p in doc.paragraphs if p.style.name == "List Bullet"]
+    assert bullets == ["Mochi, a grumpy cat", "Ren, the owner"]
+
+
+def test_docx_plain_content_and_tbd_are_normal_paragraphs(tmp_path):
+    doc = Document(str(save_docx(sample_skeleton(), tmp_path / "c.docx")))
+    normal = [p.text for p in doc.paragraphs if p.style.name == "Normal"]
+    assert "Cat cafe sim." in normal
+    assert "TBD" in normal
+
+
+def test_docx_loads_into_the_knowledge_base(tmp_path):
+    save_docx(sample_skeleton(), tmp_path / "Cozy_Cats_GDD.docx")
+    chunks = load_docs(tmp_path)
+    assert any("Enemies" in c.location and "None, it's cozy." in c.text for c in chunks)
