@@ -204,3 +204,26 @@ def test_docx_loads_into_the_knowledge_base(tmp_path):
     save_docx(sample_skeleton(), tmp_path / "Cozy_Cats_GDD.docx")
     chunks = load_docs(tmp_path)
     assert any("Enemies" in c.location and "None, it's cozy." in c.text for c in chunks)
+
+
+# ---------- save_skeleton(..., fmt="docx") ----------
+#   save_skeleton(skel, folder, fmt="md")   fmt is "md" (default) or "docx"
+#   "docx" saves <Safe_Title>_GDD.docx via save_docx, with the same no-overwrite rule.
+
+def test_save_skeleton_as_word(tmp_path):
+    path = save_skeleton(sample_skeleton(), tmp_path, fmt="docx")
+    assert path.name == "Cozy_Cats_GDD.docx"
+    assert Document(str(path)).paragraphs[0].text == "Cozy Cats"
+    chunks = load_docs(tmp_path)
+    assert any("Enemies" in c.location for c in chunks)
+
+
+def test_save_skeleton_as_word_never_overwrites(tmp_path):
+    first = save_skeleton(sample_skeleton(), tmp_path, fmt="docx")
+    second = save_skeleton(sample_skeleton(), tmp_path, fmt="docx")
+    assert first.name == "Cozy_Cats_GDD.docx"
+    assert second.name == "Cozy_Cats_GDD_2.docx"
+
+
+def test_save_skeleton_default_is_still_markdown(tmp_path):
+    assert save_skeleton(sample_skeleton(), tmp_path).suffix == ".md"
