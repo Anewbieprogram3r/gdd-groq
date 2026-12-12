@@ -159,13 +159,15 @@ def topics_table():
 
 
 def download_json():
-    """Download JSON button: write the log and hand the file to Gradio."""
-    return str(question_log.export_json(EXPORT_DIR / "lorekeeper_qa.json"))
+    """Download JSON button: write the log and show it in the (hidden until now) file box."""
+    path = question_log.export_json(EXPORT_DIR / "lorekeeper_qa.json")
+    return gr.File(value=str(path), visible=True)
 
 
 def download_markdown():
     """Download Markdown button."""
-    return str(question_log.export_markdown(EXPORT_DIR / "lorekeeper_qa.md"))
+    path = question_log.export_markdown(EXPORT_DIR / "lorekeeper_qa.md")
+    return gr.File(value=str(path), visible=True)
 
 
 def clear_history():
@@ -305,14 +307,18 @@ with gr.Blocks(title="LoreKeeper") as demo:
         topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
 
-        gr.Markdown("### Export")
-        json_btn = gr.Button("Download JSON", size="sm")
-        md_btn = gr.Button("Download Markdown", size="sm")
-        export_file = gr.File(label="Your export")
+        # Narrow left column so the buttons don't stretch across the whole page.
+        with gr.Row():
+            with gr.Column(scale=1, min_width=280):
+                gr.Markdown("### Export")
+                json_btn = gr.Button("Download JSON", size="sm")
+                md_btn = gr.Button("Download Markdown", size="sm")
+                export_file = gr.File(label="Your export", visible=False, height=80)
 
-        gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
-                    "question and answer. Download a copy first if you want to keep it.")
-        clear_btn = gr.Button("Clear history", variant="stop", size="sm")
+                gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
+                            "question and answer. Download a copy first if you want to keep it.")
+                clear_btn = gr.Button("Clear history", variant="stop", size="sm")
+            gr.Column(scale=3)  # empty space on the right
 
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
         json_btn.click(download_json, outputs=export_file)
