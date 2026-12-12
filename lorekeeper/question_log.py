@@ -12,6 +12,7 @@ at `max_rows` entries (oldest are deleted first), so the file never grows withou
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -91,3 +92,26 @@ class QuestionLog:
         """Delete the whole history."""
         self.conn.execute("DELETE FROM questions")
         self.conn.commit()
+
+    def export_json(self,path)-> Path:
+        path = Path (path)
+        path.write_text(json.dumps(self.entries(), indent=2, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    def export_markdown(self,path)->Path:
+        lines = ["# LoreKeeper Q&A log",""]
+        for e in self.entries():
+            lines.append(f"## {e['question']}")
+            lines.append(f"*{e['asked_at']}*")
+            lines.append("")
+            lines.append(e["answer"]or "_(no answer saved)_") 
+            lines.append("")
+            if e["answered"]:
+                lines.append("Sources: " + ",".join(e["sources"]))
+            else:
+                lines.append("_Not found in the GDD_")
+            lines.append("")
+        path = Path(path)
+        path.write_text("\n".join(lines),encoding="utf-8")
+        return path
+
