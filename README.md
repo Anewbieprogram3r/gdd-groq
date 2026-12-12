@@ -12,8 +12,11 @@ The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-cl
 |------|------|--------|
 | 1 | Gradio chat UI, local (Ollama) or cloud (Groq) LLM | Done |
 | 2 | RAG over `docs/` with section citations, question log | Done |
-| 3 | Lore consistency checker and quest/item drafter tools, exposed via MCP | Planned |
-| 4 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 3 | Upload tab (.pdf, .md, .txt, .docx), searchable immediately | Done |
+| 4 | Idea workshop: lore check, design review (accept/revise/reject), safe GDD edits | Done |
+| 5 | Save answers + JSON/Markdown export of the question log | In progress |
+| 6 | Quest/item drafter and GDD audit agent, exposed via MCP | Planned |
+| 7 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Run it
 
@@ -60,7 +63,8 @@ GROQ_API_KEY=your-key-here   # only needed when PROVIDER=groq
 ### 4. Start it
 
 ```bash
-python app.py
+python app.py                    # provider from .env (default: ollama)
+python app.py --provider groq    # or --provider ollama, overrides .env
 ```
 
 The first line printed shows which provider and model are in use, e.g.
@@ -76,17 +80,26 @@ Then open the local URL Gradio prints (usually http://127.0.0.1:7860).
 | `GROQ_API_KEY not found` | Add the key to `.env`, or switch to `PROVIDER=ollama`. |
 | `Unknown PROVIDER` | `PROVIDER` must be `ollama` or `groq`. |
 | Answers don't cite sources | Small local models follow instructions less reliably. Try `qwen2.5:7b` or Groq. |
+| An applied GDD edit was wrong | `git checkout docs/<file>` restores it, then restart the app. |
+
+### Run the tests
+
+```bash
+python -m pytest
+```
+
+The tests use a fake model, so they run in about a second with no Ollama or Groq needed.
 
 ## How it works
 
 ```
-question ──► retriever (BM25 over docs/) ──► top 5 excerpts, numbered [1]..[5]
+question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbered [1]..[8]
                                                   │
                               system prompt + recent chat + excerpts
                                                   ▼
                                           LLM (Ollama or Groq) answers, citing [n]
                                                   ▼
-                   app lists the cited GDD sections and saves the question to study_log.db
+                   app lists the cited GDD sections and saves the question to question_log.db
 ```
 
 - `lorekeeper/ingest.py` splits Markdown by heading, so citations read like
@@ -95,11 +108,15 @@ question ──► retriever (BM25 over docs/) ──► top 5 excerpts, numbere
   `RETRIEVER=embeddings` in `.env` to use sentence-transformers semantic search instead.
 - If the excerpts don't contain the answer, the model must say *"I couldn't find this in the design
   document."* and label anything else as a suggestion, so it never passes off invented design as canon.
-- `lorekeeper/memory.py` keeps a SQLite log of questions, shown in the **Question log** tab.
+- `lorekeeper/question_log.py` keeps a SQLite log of questions, shown in the **Question log** tab.
+- `lorekeeper/ideas.py` powers the **Idea workshop**; `lorekeeper/edits.py` is the only code that
+  writes to the GDD, and refuses any edit that isn't exact and unambiguous.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for a file-by-file guide.
 
 ## Use your own GDD
 
-Put `.md`, `.txt` or `.pdf` files in `docs/` and restart. Markdown with `#` headings gives the best citations.
+Put `.md`, `.txt`, `.pdf` or `.docx` files in `docs/` and restart, or upload them in the **Documents** tab. Markdown with `#` headings gives the best citations.
 
 ## Responsible AI notes
 

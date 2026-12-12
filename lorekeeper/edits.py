@@ -1,11 +1,29 @@
-"""Safely edit a GDD file: swap one exact piece of text, or refuse."""
+"""
+Safely edit a GDD file: swap one exact piece of text, or refuse.
+
+This is the only code that writes to the GDD. It has no AI in it on purpose: the
+model only *suggests* an edit (ideas.propose_fix), and this function decides whether
+it is safe to apply. Every check runs before the file is opened for writing, so a
+refused edit never touches the file. Undo an applied edit with `git checkout <file>`.
+"""
 
 from pathlib import Path
 
-EDITABLE = {".md", ".txt"}
+EDITABLE = {".md", ".txt"}   # PDF and Word files can't be safely rewritten in place
 
 
 def apply_edit(path, before, after, root="docs") -> str:
+    """Replace the exact text `before` with `after` in `path`, and return a status message.
+
+    Raises ValueError (and leaves the file untouched) if:
+    1. the file is outside `root` (the model picks the file name, so keep it inside docs/)
+    2. the file isn't .md or .txt
+    3. the file doesn't exist
+    4. `before` is empty
+    5. `before` appears 0 times or more than once (ambiguous)
+
+    Windows line endings (\\r\\n) are kept as they are.
+    """
     path = Path(path).resolve()
     root = Path(root).resolve()
 
@@ -22,6 +40,7 @@ def apply_edit(path, before, after, root="docs") -> str:
     if not before.strip():
         raise ValueError("Nothing to replace")
 
+    # newline="" stops Python from converting \r\n, so the file's line endings survive.
     with open(path, encoding="utf-8", newline="") as f:
         text = f.read()
 

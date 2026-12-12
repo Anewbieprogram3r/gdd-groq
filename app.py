@@ -1,25 +1,37 @@
 """
 LoreKeeper - an AI assistant for a game design document (GDD).
 
-Answers are grounded in the GDD files in docs/ (RAG) and cite the section they came from.
-Every question is saved to a local log.
+Tabs:
+- Chat:          ask about the GDD; answers come only from the GDD files in docs/ (RAG)
+                 and cite the sections they used.
+- Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
+- Idea workshop: pitch an idea; get a lore check, a design review, and an optional GDD fix.
+- Question log:  every question asked, and which GDD files come up most.
+
+Run:  python app.py                    (provider from .env, default Ollama)
+      python app.py --provider groq    (or --provider ollama)
+
+This file is the UI and the glue. The real logic lives in the lorekeeper/ package,
+which is plain Python and covered by the tests in tests/.
 """
 
 import os
 import re
 import sys
+from pathlib import Path
 
 import gradio as gr
 from dotenv import load_dotenv
 from openai import OpenAI
-from pathlib import Path
 
-from lorekeeper.ingest import load_docs
-from lorekeeper.memory import StudyLog
-from lorekeeper.retriever import make_retriever
-from lorekeeper.uploads import save_uploads
 from lorekeeper.edits import apply_edit
 from lorekeeper.ideas import check_idea, propose_fix
+from lorekeeper.ingest import load_docs
+from lorekeeper.question_log import QuestionLog
+from lorekeeper.retriever import make_retriever
+from lorekeeper.uploads import save_uploads
+
+# ---------- settings (from .env, with defaults) ----------
 
 load_dotenv()
 
@@ -45,6 +57,9 @@ Answer using ONLY the numbered GDD excerpts provided with each question.
   You may then give a short general answer, clearly labelled "Suggestion (not in the GDD):".
 - Be concise. Use short paragraphs or bullet points."""
 
+
+# ---------- model client and knowledge base (built once at start-up) ----------
+
 def make_client():
     """Return (client, model) for the chosen provider. Both speak the OpenAI API format."""
     if PROVIDER == "ollama":
@@ -56,21 +71,28 @@ def make_client():
         client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=API_KEY)
         return client, MODEL or "qwen/qwen3.8-27b"
     raise SystemExit(f"Unknown PROVIDER '{PROVIDER}'. Use 'ollama' or 'groq'.")
+
+
 client, MODEL = make_client()
 
 chunks = load_docs("docs")
 retriever = make_retriever(chunks, RETRIEVER)
-study_log = StudyLog()
+question_log = QuestionLog()
 print(f"Using {PROVIDER} ({MODEL}). Loaded {len(chunks)} chunks from docs/ using {RETRIEVER} retrieval")
 
 
+
+# ---------- Chat tab ----------
+
 def build_context(hits) -> str:
+    """Number the retrieved chunks [1], [2], ... so the model can cite them."""
     return "\n\n".join(
         f"[{i}] Source: {chunk.citation}\n{chunk.text}" for i, (chunk, _) in enumerate(hits, 1)
     )
 
 
 def build_messages(message: str, history: list[dict], context: str) -> list[dict]:
+    """System prompt + the last few chat turns + this question with its GDD excerpts."""
     recent = [
         {"role": m["role"], "content": m["content"]}
         for m in history[-HISTORY_TURNS:]
@@ -88,11 +110,13 @@ def cited_numbers(answer: str, n_hits: int) -> list[int]:
 
 
 def format_sources(hits, numbers: list[int]) -> str:
+    """The "Sources" list shown under an answer, for the excerpts it cited."""
     lines = [f"[{i}] {hits[i - 1][0].citation}" for i in numbers]
     return "\n\n---\n**Sources**\n" + "\n".join(lines) if lines else ""
 
 
 def chat(message: str, history: list[dict]) -> str:
+    """Answer one chat message: retrieve, ask the model, add sources, log the question."""
     hits = retriever.search(message, TOP_K)
     try:
         response = client.chat.completions.create(
@@ -107,33 +131,49 @@ def chat(message: str, history: list[dict]) -> str:
 
     answered = bool(hits) and not answer.strip().startswith(NOT_FOUND)
     if not answered:
-        study_log.record(message, [], False)
+        question_log.record(message, [], False)
         return answer
     numbers = cited_numbers(answer, len(hits))
-    study_log.record(message, [hits[i - 1][0].source for i in numbers], True)
+    question_log.record(message, [hits[i - 1][0].source for i in numbers], True)
     return answer + format_sources(hits, numbers)
 
 
+
+# ---------- Question log tab ----------
+
 def history_table():
-    rows = study_log.recent(30)
+    """Rows for the Question log table: when, question, files cited, found in GDD?"""
+    rows = question_log.recent(30)
     return [[t, q, s or "-", "yes" if a else "no"] for t, q, s, a in rows]
 
 
 def topics_table():
-    return [[s, n] for s, n in study_log.source_counts()]
+    """Rows for the "most asked-about files" table."""
+    return [[s, n] for s, n in question_log.source_counts()]
+
+
+# ---------- Documents tab ----------
 
 def add_documents(files):
+    """Save uploads to docs/uploads/ and rebuild the search index so they're searchable now."""
     global chunks, retriever
     message = save_uploads(files, UPLOAD_DIR)
     chunks = load_docs("docs")
     retriever = make_retriever(chunks, RETRIEVER)
     return f"{message} Knowledge base now has {len(chunks)} chunks."
 
+
+# ---------- Idea workshop tab ----------
+
 def call_llm(messages):
-    response = client.chat.completions.create(model = MODEL, messages = messages, temperature=0.2, max_tokens =1024)
+    """The real model, in the shape lorekeeper/ideas.py expects: messages in, text out."""
+    response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0.2, max_tokens=1024)
     return response.choices[0].message.content or ""
 
+
 def run_check(idea):
+    """Check idea button: lore verdict + design review as Markdown, plus the raw result
+    (kept in a gr.State so Suggest fix can use it)."""
     if not idea.strip():
         return "Type an idea first.", None
     r = check_idea(idea, retriever, call_llm, TOP_K)
@@ -157,12 +197,17 @@ def run_check(idea):
         lines.append(f"**Suggested revision:** {d['revised_idea']}")
     return "\n\n".join(lines), r
 
+
 def suggest_fix(idea, r):
+    """Suggest fix button: preview a GDD edit for the first conflict.
+
+    Rejected ideas never change the GDD; for "revise" the fix follows the revised idea.
+    """
     if not r or not r["conflicts"]:
         return "No conflicts to fix.", None
     if r["design"]["decision"] == "reject":
         return "This idea was rejected in the design review, so the GDD won't be changed for it.", None
-    target = r["design"]["revised_idea"] or idea   
+    target = r["design"]["revised_idea"] or idea
     fix = propose_fix(target, r["conflicts"][0], chunks, call_llm)
     if fix["error"]:
         return f"⚠️ {fix['error']}", None
@@ -172,6 +217,8 @@ def suggest_fix(idea, r):
 
 
 def apply_fix(fix):
+    """Apply to GDD button: write the previewed edit (via apply_edit's safety checks)
+    and rebuild the search index. Undo with: git checkout docs/<file>"""
     global chunks, retriever
     if not fix:
         return "Suggest a fix first."
@@ -187,11 +234,12 @@ def apply_fix(fix):
     return f"✅ {message} Knowledge base reloaded ({len(chunks)} chunks)."
 
 
+# ---------- the UI ----------
 
 with gr.Blocks(title="LoreKeeper") as demo:
     gr.Markdown("# LoreKeeper\nAsk anything about the game design document. "
                 "Answers come from the files in `docs/` and cite the section they used.")
-    
+
     with gr.Tab("Chat"):
         gr.ChatInterface(
             fn=chat,
@@ -201,14 +249,14 @@ with gr.Blocks(title="LoreKeeper") as demo:
                 "How does the player progress through the levels?",
             ],
         )
-    
+
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt). They're added to the knowledge base right away.")
         upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt",".docx"])
         upload_btn = gr.Button("Add knowledge base", variant="primary")
         upload_status = gr.Markdown()
         upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
-    
+
     with gr.Tab("Idea workshop"):
         gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD for lore clashes, "
                     "then reviews it as a lead designer (accept / revise / reject).")
@@ -235,7 +283,6 @@ with gr.Blocks(title="LoreKeeper") as demo:
         topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
-
 
 
 if __name__ == "__main__":

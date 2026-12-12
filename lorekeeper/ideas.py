@@ -1,10 +1,25 @@
-"""Idea workshop: check a new design idea against the GDD."""
+"""
+Idea workshop: review a new design idea against the GDD, and suggest GDD fixes.
+
+check_idea  -> two verdicts in one model call:
+               lore:   consistent / conflicts / unclear (does it contradict a stated fact?)
+               design: accept / revise / reject (does it fit the pillars, scope and tone?)
+propose_fix -> for one conflict, the model suggests a {before, after} edit to the GDD,
+               which edits.apply_edit can then apply safely.
+
+The model is passed in as `llm(messages) -> str`, so tests use a fake model and the
+app uses the real one (Ollama or Groq). Nothing the model says is trusted blindly:
+every conflict or reason must point at a real retrieved excerpt, or it is dropped.
+"""
 
 import json
 import re
 
-VERDICTS = {"consistent", "conflicts", "unclear"}
-DECISIONS = {"accept", "revise", "reject"}
+VERDICTS = {"consistent", "conflicts", "unclear"}   # lore verdicts
+DECISIONS = {"accept", "revise", "reject"}          # design decisions ("unclear" if none)
+
+# System prompt for check_idea. The few-shot examples at the end keep the design
+# review from rejecting simple balance or lore tweaks.
 
 CHECK_PROMPT = """You are a supportive lead designer reviewing a new idea for a game design document (GDD).
 Compare the designer's IDEA with the numbered GDD EXCERPTS.
@@ -38,6 +53,10 @@ Back every reason with an excerpt number."""
 
 
 def parse_json(raw: str) -> dict:
+    """Pull the JSON object out of a model reply, even inside ```code fences``` or chatter.
+
+    Raises ValueError if there is no JSON object.
+    """
     start = raw.find("{")
     end = raw.rfind("}")
     if start == -1 or end == -1 or end < start:
@@ -60,6 +79,24 @@ def cite(items, hits):
 
 
 def check_idea(idea, retriever, llm, k=8):
+    """Review `idea` against the GDD. Returns a dict:
+
+    {"verdict": "consistent" | "conflicts" | "unclear",
+     "summary": str,
+     "conflicts": [{"idea_says", "gdd_says", "excerpt", "source"}],
+     "new_elements": [str],
+     "design": {"decision": "accept" | "revise" | "reject" | "unclear",
+                "reasons": [{"reason", "source"}],
+                "revised_idea": str},      # only filled for "revise"
+     "error": str | None}                  # set if the model failed; never raises
+
+    Safety rules applied to the model's answer:
+    - conflicts/reasons citing a made-up excerpt number are dropped
+    - "conflicts" with no valid conflict left becomes "unclear"
+    - "reject" with no valid reason becomes "revise" (rejecting needs evidence)
+    - an idea with lore conflicts can't be "accept"ed
+    - if nothing in the GDD matches the idea, the model isn't called at all
+    """
     # A: retrieve; stop early if nothing matches
     result = {"verdict": "unclear", "summary": "", "conflicts": [],
               "new_elements": [], "error": None,
@@ -113,6 +150,9 @@ def check_idea(idea, retriever, llm, k=8):
     result["verdict"] = verdict
     return result
 
+
+# System prompt for propose_fix. Small models tend to join lines or paraphrase,
+# so it asks for ONE line copied exactly (find_quote also tolerates small differences).
 FIX_PROMPT = """Rewrite part of a GDD section so it agrees with the designer's new idea.
 Reply with JSON only: {"before": "...", "after": "...", "reason": "one sentence"}
 Rules for "before":
@@ -134,6 +174,13 @@ def find_quote(text, quote):
 
 
 def propose_fix(idea, conflict, chunks, llm):
+    """Ask the model how to change the GDD so it agrees with `idea`.
+
+    conflict: one item from check_idea(...)["conflicts"] (uses its "source" citation).
+    chunks:   the knowledge base, used to find the cited section's text.
+    Returns {"file", "before", "after", "reason", "error"}. On success `before` is the
+    real text from the GDD, ready for edits.apply_edit. Never raises.
+    """
     result = {"file": "", "before": "", "after": "", "reason": "", "error": None}
 
     # A: find the cited section; stop if it's not there

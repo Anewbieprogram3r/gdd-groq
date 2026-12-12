@@ -1,8 +1,8 @@
 """
-Tests for saving answers and exporting the Q&A log (lorekeeper/memory.py).
+Tests for saving answers and exporting the Q&A log (lorekeeper/question_log.py).
 
-New in StudyLog:
-    StudyLog(path, max_rows=500)        # keeps only the newest max_rows entries
+New in QuestionLog:
+    QuestionLog(path, max_rows=500)      # keeps only the newest max_rows entries
     record(question, sources, answered, answer="")
     entries() -> list[dict]             # oldest first:
         {"asked_at": str, "question": str, "answer": str, "sources": [str], "answered": bool}
@@ -16,11 +16,11 @@ recent() and source_counts() keep working exactly as before (app.py uses them).
 import json
 import sqlite3
 
-from lorekeeper.memory import StudyLog
+from lorekeeper.question_log import QuestionLog
 
 
 def make_log(tmp_path, **kwargs):
-    return StudyLog(tmp_path / "log.db", **kwargs)
+    return QuestionLog(tmp_path / "log.db", **kwargs)
 
 
 # ---------- saving answers ----------
@@ -63,7 +63,7 @@ def test_recent_still_returns_the_old_shape(tmp_path):
 
 
 def test_old_database_without_answer_column_is_upgraded(tmp_path):
-    """Your real study_log.db was made before answers existed. It must keep working."""
+    """A log made by an older version has no answer column. It must keep working."""
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
     conn.execute("""CREATE TABLE questions (
@@ -74,7 +74,7 @@ def test_old_database_without_answer_column_is_upgraded(tmp_path):
     conn.commit()
     conn.close()
 
-    log = StudyLog(path)
+    log = QuestionLog(path)
     log.record("new question", ["gdd.md"], True, answer="new answer")
 
     entries = log.entries()

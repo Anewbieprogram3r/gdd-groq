@@ -1,0 +1,111 @@
+# LoreKeeper architecture
+
+A guide to how the code fits together. For setup, see [README.md](README.md).
+
+## The big picture
+
+```
+                 ┌────────────────────────── app.py (Gradio UI + glue) ──────────────────────────┐
+                 │                                                                                │
+   Chat tab      │  question ─► retriever.search ─► top 8 chunks ─► LLM ─► answer + [n] sources   │
+                 │                                                          └─► question_log      │
+   Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
+                 │                                                                                │
+   Idea workshop │  idea ─► ideas.check_idea ─► lore verdict + design review                      │
+                 │            └─► ideas.propose_fix ─► preview ─► edits.apply_edit ─► GDD file    │
+                 │                                                                                │
+   Question log  │  question_log.recent / source_counts ─► tables                                 │
+                 └────────────────────────────────────────────────────────────────────────────────┘
+```
+
+`app.py` holds the UI and the model client. Everything under `lorekeeper/` is plain Python with
+no UI and no network calls, so it is fully covered by fast tests (the model is passed in as a
+function, and the tests pass a fake one).
+
+## Files
+
+### `app.py`
+- **Settings** come from `.env`: `PROVIDER` (`ollama` or `groq`, overridable with `--provider`),
+  `MODEL`, `RETRIEVER`. Constants: `TOP_K = 8` chunks per question, `HISTORY_TURNS = 6`.
+- **`make_client()`** builds one OpenAI-compatible client for either provider. Ollama and Groq
+  speak the same API, so the rest of the code doesn't care which one is used.
+- **Start-up** loads `docs/` into chunks, builds the retriever and opens the question log.
+- **Chat:** `chat()` retrieves excerpts, numbers them `[1]..[8]` (`build_context`), sends the system
+  prompt + recent history + excerpts (`build_messages`), then appends only the sources the model
+  actually cited (`cited_numbers`, `format_sources`). If the reply starts with the exact
+  "I couldn't find this in the design document." string, it is logged as not found.
+- **Documents:** `add_documents()` saves uploads and rebuilds `chunks` and `retriever` (as globals)
+  so new files are searchable without a restart.
+- **Idea workshop:** `call_llm()` adapts the client to `llm(messages) -> str`. `run_check()` renders
+  the review; `suggest_fix()` and `apply_fix()` drive the edit flow. The last review and the last
+  suggested fix are kept between clicks in `gr.State`.
+
+### `lorekeeper/ingest.py`: files to chunks
+- `Chunk(text, source, location)` with `.citation`, e.g. `gdd.md (Levels > Nancie)`.
+- One loader per type, registered in `LOADERS`: Markdown splits by heading path, Word by Heading
+  styles, PDF per page, text by size. Long sections are cut to ≤ 1200 characters with 150 overlap.
+- Hardened against messy input: non-UTF-8 text falls back to cp1252, a style named just "Heading"
+  counts as level 1, and `load_docs` skips (and prints) any file that fails instead of crashing.
+
+### `lorekeeper/retriever.py`: question to relevant chunks
+- `BM25Retriever` (default): keyword ranking, offline, no model download. The citation is indexed
+  too, so heading names match. Chunks with zero overlap are never returned; an empty knowledge
+  base returns `[]`.
+- `EmbeddingRetriever` (optional): semantic search with sentence-transformers.
+
+### `lorekeeper/ideas.py`: the idea workshop
+- `check_idea(idea, retriever, llm)` makes **one** model call that returns two verdicts:
+  - **Lore:** `consistent` / `conflicts` / `unclear`, i.e. does the idea contradict a stated fact?
+  - **Design:** `accept` / `revise` / `reject`, i.e. does it fit the pillars, scope and tone?
+- The model's answer is never trusted blindly. `parse_json` digs JSON out of chatty replies,
+  and `cite()` drops any conflict or reason whose excerpt number isn't a real retrieved chunk.
+  On top of that, a reject needs at least one cited reason, an idea with lore conflicts can't be
+  accepted, and no matching chunks means no model call at all.
+- `propose_fix(idea, conflict, chunks, llm)` asks for a `{before, after}` edit to the cited section.
+  `find_quote` matches the model's "before" against the real text while tolerating
+  line-break and `'` vs `’` differences, then hands back the **real** text for `apply_edit`.
+
+### `lorekeeper/edits.py`: the only code that writes to the GDD
+- `apply_edit(path, before, after, root="docs")` replaces one exact piece of text. It refuses
+  (raises `ValueError`, file untouched) if the file is outside `docs/`, isn't `.md`/`.txt`, doesn't
+  exist, or the text appears 0 or 2+ times. It keeps Windows line endings. Undo with `git checkout`.
+
+### `lorekeeper/uploads.py`
+- `save_uploads(files, upload_dir)` copies supported files (by `LOADERS`) into `docs/uploads/`
+  (git-ignored, so uploaded GDDs are never committed) and reports what was added or skipped.
+
+### `lorekeeper/question_log.py`
+- `QuestionLog` is a SQLite file (`question_log.db`, git-ignored) holding the time, question, answer,
+  cited files and found/not found for each entry. It is capped at 500 entries (oldest deleted first)
+  and upgrades older log files that lack the answer column. `entries()` returns dicts for export;
+  `clear()` wipes the history.
+
+## Tests (`tests/`)
+
+| File | Covers |
+|---|---|
+| `test_ingest.py` | messy docs: no headings, odd encodings, empty files, image-only PDFs, a broken file among good ones |
+| `test_docx.py` | Word headings become citations |
+| `test_retriever.py` | ranking, stop words, empty knowledge base, no-match queries |
+| `test_upload.py` | supported vs skipped files, mixed batches, empty selection, missing folder |
+| `test_ideas.py` | JSON parsing, lore verdicts, made-up citations dropped, model errors |
+| `test_review.py` | design review rules (reject needs evidence, conflicts can't be accepted) |
+| `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
+| `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
+| `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
+
+Test data lives in `tests/fixtures/` or is generated in a temporary folder, never in `docs/`.
+Run everything with `python -m pytest`.
+
+## Design choices in one line each
+
+- **RAG with citations, not fine-tuning:** the GDD changes weekly; retrieval picks up edits instantly
+  and every answer can be checked against its source.
+- **BM25 by default:** game docs are full of exact names ("Type B", "Nancie"); keyword search nails
+  those, runs offline and needs no model download.
+- **Ollama or Groq behind one client:** local keeps an unreleased design private; cloud is faster
+  and smarter. The same code serves both.
+- **The model suggests, plain code decides:** every model output is validated, and only
+  `apply_edit` (no AI) can write to the GDD.
+- **SQLite for history, JSON/Markdown as exports:** safe concurrent writes and a size cap,
+  with readable files on demand.
