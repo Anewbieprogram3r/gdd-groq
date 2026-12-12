@@ -6,7 +6,7 @@ cited, and whether the answer was found in the GDD at all. It is kept in a local
 SQLite file (question_log.db, git-ignored) so it survives restarts, and it powers
 the "Question log" tab.
 
-SQLite is the store; JSON and Markdown are exports made on demand. The log is capped
+SQLite is the store; JSON, Markdown and Word (.docx) are exports made on demand. The log is capped
 at `max_rows` entries (oldest are deleted first), so the file never grows without limit.
 """
 
@@ -94,18 +94,21 @@ class QuestionLog:
         self.conn.execute("DELETE FROM questions")
         self.conn.commit()
 
-    def export_json(self,path)-> Path:
-        path = Path (path)
+    def export_json(self, path) -> Path:
+        """Write every entry (see entries()) to `path` as readable JSON; return the path."""
+        path = Path(path)
         path.write_text(json.dumps(self.entries(), indent=2, ensure_ascii=False), encoding="utf-8")
         return path
 
-    def export_markdown(self,path)->Path:
-        lines = ["# LoreKeeper Q&A log",""]
+    def export_markdown(self, path) -> Path:
+        """Write every entry to `path` as Markdown (one ## heading per question, oldest first,
+        then the date, the answer and its sources); return the path."""
+        lines = ["# LoreKeeper Q&A log", ""]
         for e in self.entries():
             lines.append(f"## {e['question']}")
             lines.append(f"*{e['asked_at']}*")
             lines.append("")
-            lines.append(e["answer"]or "_(no answer saved)_") 
+            lines.append(e["answer"] or "_(no answer saved)_")
             lines.append("")
             if e["answered"]:
                 lines.append("Sources: " + ", ".join(e["sources"]))
@@ -113,7 +116,7 @@ class QuestionLog:
                 lines.append("_Not found in the GDD_")
             lines.append("")
         path = Path(path)
-        path.write_text("\n".join(lines),encoding="utf-8")
+        path.write_text("\n".join(lines), encoding="utf-8")
         return path
 
     def export_docx(self, path) -> Path:

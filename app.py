@@ -3,10 +3,11 @@ LoreKeeper - an AI assistant for a game design document (GDD).
 
 Tabs:
 - Chat:          ask about the GDD; answers come only from the GDD files in docs/ (RAG)
-                 and cite the sections they used.
+                 and cite the sections they used. Under the chat: download the saved
+                 questions and answers (JSON / Markdown / Word) or clear them.
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
 - Idea workshop: pitch an idea; get a lore check, a design review, and an optional GDD fix.
-- Question log:  every question asked, and which GDD files come up most.
+- Question log:  recent questions, and which GDD files come up most.
 
 Run:  python app.py                    (provider from .env, default Ollama)
       python app.py --provider groq    (or --provider ollama)

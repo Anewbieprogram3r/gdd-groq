@@ -107,8 +107,11 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
 - `lorekeeper/retriever.py` uses BM25 keyword search by default (offline, no model download). Set
   `RETRIEVER=embeddings` in `.env` to use sentence-transformers semantic search instead.
 - If the excerpts don't contain the answer, the model must say *"I couldn't find this in the design
-  document."* and label anything else as a suggestion, so it never passes off invented design as canon.
-- `lorekeeper/question_log.py` keeps a SQLite log of questions, shown in the **Question log** tab.
+  document."* and stop: no general knowledge or guesses, so it never passes off invented design as canon.
+- `lorekeeper/question_log.py` keeps a SQLite log of questions and answers, shown in the
+  **Question log** tab. Buttons under the chat export it as JSON, Markdown or Word, or clear it.
+- On Groq's free tier, answers are capped at `MAX_TOKENS=700` (the tier allows 1000 output tokens
+  per minute). If you hit a 429 error, wait a minute or run with `--provider ollama`.
 - `lorekeeper/ideas.py` powers the **Idea workshop**; `lorekeeper/edits.py` is the only code that
   writes to the GDD, and refuses any edit that isn't exact and unambiguous.
 

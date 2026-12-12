@@ -9,6 +9,7 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
                  │                                                                                │
    Chat tab      │  question ─► retriever.search ─► top 8 chunks ─► LLM ─► answer + [n] sources   │
                  │                                                          └─► question_log      │
+                 │  Download JSON / Markdown / Word, Clear history ─► question_log.export_*/clear │
    Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
                  │                                                                                │
    Idea workshop │  idea ─► ideas.check_idea ─► lore verdict + design review                      │
@@ -26,14 +27,20 @@ function, and the tests pass a fake one).
 
 ### `app.py`
 - **Settings** come from `.env`: `PROVIDER` (`ollama` or `groq`, overridable with `--provider`),
-  `MODEL`, `RETRIEVER`. Constants: `TOP_K = 8` chunks per question, `HISTORY_TURNS = 6`.
+  `MODEL`, `RETRIEVER`, `MAX_TOKENS` (default 700, because Groq's free tier allows 1000 output
+  tokens per minute). Constants: `TOP_K = 8` chunks per question, `HISTORY_TURNS = 6`.
 - **`make_client()`** builds one OpenAI-compatible client for either provider. Ollama and Groq
   speak the same API, so the rest of the code doesn't care which one is used.
 - **Start-up** loads `docs/` into chunks, builds the retriever and opens the question log.
 - **Chat:** `chat()` retrieves excerpts, numbers them `[1]..[8]` (`build_context`), sends the system
   prompt + recent history + excerpts (`build_messages`), then appends only the sources the model
   actually cited (`cited_numbers`, `format_sources`). If the reply starts with the exact
-  "I couldn't find this in the design document." string, it is logged as not found.
+  "I couldn't find this in the design document." string, the reply is cut down to exactly that
+  (strict grounding: no general knowledge or guesses) and logged as not found. No retrieved
+  excerpts means no model call at all. Every answer is saved with its question.
+- **Under the chat:** `download_json()`, `download_markdown()` and `download_docx()` write an
+  export to the temp folder and reveal it in a file box; `clear_history()` wipes the log (with a
+  warning above the button).
 - **Documents:** `add_documents()` saves uploads and rebuilds `chunks` and `retriever` (as globals)
   so new files are searchable without a restart.
 - **Idea workshop:** `call_llm()` adapts the client to `llm(messages) -> str`. `run_check()` renders
@@ -78,7 +85,9 @@ function, and the tests pass a fake one).
 - `QuestionLog` is a SQLite file (`question_log.db`, git-ignored) holding the time, question, answer,
   cited files and found/not found for each entry. It is capped at 500 entries (oldest deleted first)
   and upgrades older log files that lack the answer column. `entries()` returns dicts for export;
-  `clear()` wipes the history.
+  `export_json()`, `export_markdown()` and `export_docx()` write them out (the Word export runs
+  answers through `plain()` so Markdown bullets and bold don't show as symbols); `clear()` wipes
+  the history.
 
 ## Tests (`tests/`)
 
@@ -108,5 +117,5 @@ Run everything with `python -m pytest`.
   and smarter. The same code serves both.
 - **The model suggests, plain code decides:** every model output is validated, and only
   `apply_edit` (no AI) can write to the GDD.
-- **SQLite for history, JSON/Markdown as exports:** safe concurrent writes and a size cap,
+- **SQLite for history, JSON/Markdown/Word as exports:** safe concurrent writes and a size cap,
   with readable files on demand.
