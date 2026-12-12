@@ -16,7 +16,7 @@ The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-cl
 | 4 | Idea workshop: lore check, design review (accept/revise/reject), safe GDD edits | Done |
 | 5 | Save answers + JSON / Markdown / Word export of the question log (buttons under the chat) | Done |
 | 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |
-| 7 | Quest/item drafter and GDD audit agent, exposed via MCP | Planned |
+| 7 | GDD audit agent and LoreKeeper tools (idea check, new GDD) exposed via MCP | Planned |
 | 8 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Run it
