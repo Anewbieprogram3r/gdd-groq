@@ -7,6 +7,8 @@ Tabs:
                  questions and answers (JSON / Markdown / Word) or clear them.
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
 - Idea workshop: pitch an idea; get a lore check, a design review, and an optional GDD fix.
+- New GDD:       pitch a new game; get a GDD draft (TBD where unknown), save it to the
+                 knowledge base as Markdown or Word, or just download it.
 - Question log:  recent questions, and which GDD files come up most.
 
 Run:  python app.py                    (provider from .env, default Ollama)
@@ -276,15 +278,17 @@ def generate_gdd(pitch, title):
     return to_markdown(skel), skel
 
 
-def save_gdd(skel):
-    """Save to knowledge base: write docs/uploads/<Title>_GDD.md and rebuild the index."""
+def save_gdd(skel, fmt):
+    """Save as Markdown / Save as Word buttons: write docs/uploads/<Title>_GDD.<fmt>,
+    rebuild the index so Chat can answer about it, and offer the saved file for download."""
     global chunks, retriever
     if not skel:
-        return "Generate a GDD first."
-    path = save_skeleton(skel, UPLOAD_DIR)
+        return "Generate a GDD first.", gr.File(visible=False)
+    path = save_skeleton(skel, UPLOAD_DIR, fmt)
     chunks = load_docs("docs")
     retriever = make_retriever(chunks, RETRIEVER)
-    return f"✅ Saved {path.name}. Ask about it in Chat ({len(chunks)} chunks)."
+    status = f"✅ Saved {path.name}. Ask about it in Chat ({len(chunks)} chunks)."
+    return status, gr.File(value=str(path), visible=True)
 
 
 def download_gdd_md(skel):
@@ -301,6 +305,8 @@ def download_gdd_docx(skel):
     if not skel:
         return gr.File(visible=False)
     return gr.File(value=str(save_docx(skel, EXPORT_DIR / "new_gdd.docx")), visible=True)
+
+
 # ---------- the UI ----------
 
 with gr.Blocks(title="LoreKeeper") as demo:
@@ -368,14 +374,19 @@ with gr.Blocks(title="LoreKeeper") as demo:
         gen_btn = gr.Button("Generate", variant="primary")
         gdd_preview = gr.Markdown()
         gdd_state = gr.State()
-        save_btn = gr.Button("Save to knowledge base")
+        gr.Markdown("### Save to knowledge base\nMarkdown can be edited later in the Idea workshop; "
+                    "Word can't. Both are searchable in Chat.")
+        save_md_btn = gr.Button("Save as Markdown")
+        save_docx_btn = gr.Button("Save as Word")
         save_status = gr.Markdown()
+        gr.Markdown("### Or just download a copy")
         gdd_md_btn = gr.Button("Download Markdown", size="sm")
         gdd_docx_btn = gr.Button("Download Word", size="sm")
         gdd_file = gr.File(label="Your GDD", visible=False, height=80)
 
         gen_btn.click(generate_gdd, inputs=[pitch_box, title_box], outputs=[gdd_preview, gdd_state])
-        save_btn.click(save_gdd, inputs=gdd_state, outputs=save_status)
+        save_md_btn.click(lambda s: save_gdd(s, "md"), inputs=gdd_state, outputs=[save_status, gdd_file])
+        save_docx_btn.click(lambda s: save_gdd(s, "docx"), inputs=gdd_state, outputs=[save_status, gdd_file])
         gdd_md_btn.click(download_gdd_md, inputs=gdd_state, outputs=gdd_file)
         gdd_docx_btn.click(download_gdd_docx, inputs=gdd_state, outputs=gdd_file)
 

@@ -227,3 +227,9 @@ def test_save_skeleton_as_word_never_overwrites(tmp_path):
 
 def test_save_skeleton_default_is_still_markdown(tmp_path):
     assert save_skeleton(sample_skeleton(), tmp_path).suffix == ".md"
+
+
+def test_save_skeleton_rejects_unknown_format(tmp_path):
+    import pytest
+    with pytest.raises(ValueError):
+        save_skeleton(sample_skeleton(), tmp_path, fmt="json")

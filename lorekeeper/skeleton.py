@@ -1,4 +1,9 @@
-"""Skeleton maker: turn a one-paragraph pitch into a brand-new GDD (Markdown)."""
+"""Skeleton maker: turn a one-paragraph pitch into a brand-new GDD.
+
+make_skeleton() asks the model for a draft and forces it into the SECTIONS template
+(anything the pitch doesn't cover becomes "TBD"). to_markdown() / save_docx() render it,
+and save_skeleton() saves it into the knowledge base as Markdown or Word, never overwriting.
+"""
 import re
 from pathlib import Path
 
@@ -26,18 +31,27 @@ def to_markdown(skel) -> str:
     return text
 
 
-def save_skeleton(skel, folder="docs/uploads") -> Path:
-    """Save as <Title>_GDD.md in `folder`; never overwrite (adds _2, _3, ...)."""
+def save_skeleton(skel, folder="docs/uploads", fmt="md") -> Path:
+    """Save as <Title>_GDD.md (or .docx with fmt="docx") in `folder`; never overwrite (adds _2, _3, ...).
+
+    Markdown is the better choice for a GDD you'll keep working on: the Idea workshop can
+    edit .md files but not .docx ones. Both are searchable in Chat.
+    """
+    if fmt not in ("md", "docx"):
+        raise ValueError(f"Unknown format {fmt!r}; use 'md' or 'docx'.")
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^A-Za-z0-9]+", "_", skel["title"]).strip("_") or "Untitled"
-    path = folder / f"{slug}_GDD.md"
+    path = folder / f"{slug}_GDD.{fmt}"
     n = 2
     while path.exists():
-        path = folder / f"{slug}_GDD_{n}.md"
+        path = folder / f"{slug}_GDD_{n}.{fmt}"
         n += 1
+    if fmt == "docx":
+        return save_docx(skel, path)
     path.write_text(to_markdown(skel), encoding="utf-8")
     return path
+
 
 def save_docx(skel, path) -> Path:
     """The skeleton as a Word file: title, a Heading 2 per section, '- ' lines as bullets."""

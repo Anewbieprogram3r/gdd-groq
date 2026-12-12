@@ -15,6 +15,8 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
    Idea workshop │  idea ─► ideas.check_idea ─► lore verdict + design review                      │
                  │            └─► ideas.propose_fix ─► preview ─► edits.apply_edit ─► GDD file    │
                  │                                                                                │
+   New GDD       │  pitch ─► skeleton.make_skeleton ─► preview ─► save_skeleton (.md/.docx)       │
+                 │                                                                                │
    Question log  │  question_log.recent / source_counts ─► tables                                 │
                  └────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -27,7 +29,7 @@ function, and the tests pass a fake one).
 
 ### `app.py`
 - **Settings** come from `.env`: `PROVIDER` (`ollama` or `groq`, overridable with `--provider`),
-  `MODEL`, `RETRIEVER`, `MAX_TOKENS` (default 700, because Groq's free tier allows 1000 output
+  `MODEL`, `RETRIEVER`, `MAX_TOKENS` (default 900, because Groq's free tier allows 1000 output
   tokens per minute). Constants: `TOP_K = 8` chunks per question, `HISTORY_TURNS = 6`.
 - **`make_client()`** builds one OpenAI-compatible client for either provider. Ollama and Groq
   speak the same API, so the rest of the code doesn't care which one is used.
@@ -46,6 +48,9 @@ function, and the tests pass a fake one).
 - **Idea workshop:** `call_llm()` adapts the client to `llm(messages) -> str`. `run_check()` renders
   the review; `suggest_fix()` and `apply_fix()` drive the edit flow. The last review and the last
   suggested fix are kept between clicks in `gr.State`.
+- **New GDD:** `generate_gdd()` drafts a GDD from a pitch (kept in `gr.State`); `save_gdd(skel, fmt)`
+  writes it to `docs/uploads/` as Markdown or Word and rebuilds the index, so Chat can answer about it
+  at once. `download_gdd_md()` / `download_gdd_docx()` give a copy without saving.
 
 ### `lorekeeper/ingest.py`: files to chunks
 - `Chunk(text, source, location)` with `.citation`, e.g. `gdd.md (Levels > Nancie)`.
@@ -81,6 +86,16 @@ function, and the tests pass a fake one).
 - `save_uploads(files, upload_dir)` copies supported files (by `LOADERS`) into `docs/uploads/`
   (git-ignored, so uploaded GDDs are never committed) and reports what was added or skipped.
 
+### `lorekeeper/skeleton.py`: new GDDs from a pitch
+- `SECTIONS` is the template: Overview, Story, Characters, Core Gameplay Loop, Mechanics, Enemies,
+  Levels, UI, Audio, Art Style, Scope.
+- `make_skeleton(pitch, llm, title="")` makes one JSON call, then forces the reply into the template:
+  every section present and in order, missing or empty ones become `TBD`, unknown headings dropped,
+  list content becomes bullets. The prompt says to use only what the pitch says or implies.
+- `to_markdown()` and `save_docx()` render it; `save_skeleton(skel, folder, fmt="md"|"docx")` saves
+  `<Title>_GDD.<fmt>` with a safe filename and never overwrites (adds `_2`, `_3`, ...). Markdown is
+  the better choice for a GDD you'll keep working on, because `apply_edit` can't edit Word files.
+
 ### `lorekeeper/question_log.py`
 - `QuestionLog` is a SQLite file (`question_log.db`, git-ignored) holding the time, question, answer,
   cited files and found/not found for each entry. It is capped at 500 entries (oldest deleted first)
@@ -102,6 +117,7 @@ function, and the tests pass a fake one).
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
+| `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |
 | `test_export_docx.py` | Word export: title, one Heading 2 per question, sources, Markdown cleaned up |
 
 Test data lives in `tests/fixtures/` or is generated in a temporary folder, never in `docs/`.

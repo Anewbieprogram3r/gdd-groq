@@ -15,8 +15,9 @@ The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-cl
 | 3 | Upload tab (.pdf, .md, .txt, .docx), searchable immediately | Done |
 | 4 | Idea workshop: lore check, design review (accept/revise/reject), safe GDD edits | Done |
 | 5 | Save answers + JSON / Markdown / Word export of the question log (buttons under the chat) | Done |
-| 6 | Quest/item drafter and GDD audit agent, exposed via MCP | Planned |
-| 7 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |
+| 7 | Quest/item drafter and GDD audit agent, exposed via MCP | Planned |
+| 8 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Run it
 
@@ -110,10 +111,12 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
   document."* and stop: no general knowledge or guesses, so it never passes off invented design as canon.
 - `lorekeeper/question_log.py` keeps a SQLite log of questions and answers, shown in the
   **Question log** tab. Buttons under the chat export it as JSON, Markdown or Word, or clear it.
-- On Groq's free tier, answers are capped at `MAX_TOKENS=700` (the tier allows 1000 output tokens
+- On Groq's free tier, answers are capped at `MAX_TOKENS` (default 900) (the tier allows 1000 output tokens
   per minute). If you hit a 429 error, wait a minute or run with `--provider ollama`.
 - `lorekeeper/ideas.py` powers the **Idea workshop**; `lorekeeper/edits.py` is the only code that
   writes to the GDD, and refuses any edit that isn't exact and unambiguous.
+- `lorekeeper/skeleton.py` powers the **New GDD** tab: a pitch becomes a GDD with the standard
+  sections (anything the pitch doesn't cover is marked TBD), saved into the knowledge base.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a file-by-file guide.
 
