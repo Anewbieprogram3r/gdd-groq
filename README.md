@@ -16,12 +16,12 @@ and different people write different parts. In practice this means:
   attack is Type B weak to?" The product manager or designer answers them by hand, from memory.
 - **New ideas clash with what's already decided.** Someone pitches a mechanic that breaks an
   existing rule, and nobody notices until it is built.
-- **The document drifts out of sync with itself.** In our own GDD, the design section describes
+- **The document drifts out of sync with itself.** In the *Bloody Good Curry* GDD, the design section describes
   Type A/B ghosts while the audio section lists Fire/Water ghosts. Nobody caught it during the project.
 
 **Who uses LoreKeeper:** designers, programmers, artists and audio people on a small game team,
-plus the producer or PM who owns the GDD. I was the PM on *Bloody Good Curry*, and these are the
-problems I actually had.
+plus the producer or PM who owns the GDD. The project grew out of the author's experience as PM on
+*Bloody Good Curry*, where these problems came up throughout development.
 
 **What it does for them:**
 
@@ -210,7 +210,7 @@ The 137 tests replace it with a fake that returns fixed replies, so they run in 
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 
-## What we learned from testing it
+## What testing showed
 
 - **Model size matters for judgement, not for lookup.** Both models answered factual questions
   correctly, but the 3B local model often said "unclear" on obvious lore conflicts that Groq caught.
