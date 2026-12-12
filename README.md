@@ -6,6 +6,33 @@ levels, UI or audio and get answers grounded in the GDD, with a citation to the 
 The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-clear action game
 (GAM200, team SofaSpuds).
 
+## The problem and who it's for
+
+On a student game team, the GDD is the single source of truth, and nobody reads it end to end.
+It is long (dozens of sections across story, combat, levels, UI and audio), it changes every week,
+and different people write different parts. In practice this means:
+
+- **The same questions get asked again and again.** "How many keys open the Locked Room?" "Which
+  attack is Type B weak to?" The product manager or designer answers them by hand, from memory.
+- **New ideas clash with what's already decided.** Someone pitches a mechanic that breaks an
+  existing rule, and nobody notices until it is built.
+- **The document drifts out of sync with itself.** In our own GDD, the design section describes
+  Type A/B ghosts while the audio section lists Fire/Water ghosts. Nobody caught it during the project.
+
+**Who uses LoreKeeper:** designers, programmers, artists and audio people on a small game team,
+plus the producer or PM who owns the GDD. I was the PM on *Bloody Good Curry*, and these are the
+problems I actually had.
+
+**What it does for them:**
+
+| Need | Feature |
+|---|---|
+| "What does the GDD say about X?" | **Chat** answers only from the GDD, cites the exact section, and says so when the answer isn't there |
+| "Does my idea fit?" | **Idea workshop** checks it against the lore, reviews it as a lead designer (accept / revise / reject) and can apply a safe fix to the GDD |
+| "We're starting a new game" | **New GDD** turns a one-paragraph pitch into a GDD with standard sections, marking unknowns as TBD |
+| "Our docs are in Word / PDF" | **Documents** loads .md, .txt, .pdf and .docx, searchable right away |
+| "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
+
 ## Status
 
 | Step | What | Status |
@@ -51,6 +78,7 @@ PROVIDER=ollama              # or: groq
 GROQ_API_KEY=your-key-here   # only needed when PROVIDER=groq
 # MODEL=qwen2.5:7b           # optional: override the default model
 # RETRIEVER=bm25             # optional: bm25 (default) or embeddings
+# MAX_TOKENS=900             # optional: longest reply (Groq free tier allows 1000/min)
 ```
 
 `.env` is git-ignored, so your key is never committed.
@@ -111,14 +139,87 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
   document."* and stop: no general knowledge or guesses, so it never passes off invented design as canon.
 - `lorekeeper/question_log.py` keeps a SQLite log of questions and answers, shown in the
   **Question log** tab. Buttons under the chat export it as JSON, Markdown or Word, or clear it.
-- On Groq's free tier, answers are capped at `MAX_TOKENS` (default 900) (the tier allows 1000 output tokens
-  per minute). If you hit a 429 error, wait a minute or run with `--provider ollama`.
+- On Groq's free tier, answers are capped at `MAX_TOKENS` (default 900), because the tier allows 1000 output
+  tokens per minute. If you hit a 429 error, wait a minute or run with `--provider ollama`.
 - `lorekeeper/ideas.py` powers the **Idea workshop**; `lorekeeper/edits.py` is the only code that
   writes to the GDD, and refuses any edit that isn't exact and unambiguous.
 - `lorekeeper/skeleton.py` powers the **New GDD** tab: a pitch becomes a GDD with the standard
   sections (anything the pitch doesn't cover is marked TBD), saved into the knowledge base.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for a file-by-file guide.
+
+## Why these choices
+
+### Why an AI chatbot at all?
+A search box finds words; it can't answer "which ghost is weak to ranged attacks?" when the answer is
+spread over two sections. A chatbot lets teammates ask in plain language and get a short answer that
+combines the relevant sections. The risk with chatbots is that they invent things, so the whole design
+is built around **grounding**: the model only sees GDD excerpts, must cite them, and must say "I
+couldn't find this in the design document" otherwise. Code (not the model) enforces that reply, so
+a missing answer is never padded with general knowledge. For a design document, a confident wrong
+answer is worse than no answer.
+
+### Why RAG instead of fine-tuning or pasting the whole GDD?
+- **The GDD changes weekly.** Retrieval picks up an edit the moment the file is saved; a fine-tuned
+  model would need retraining.
+- **Citations.** Because each answer is built from numbered excerpts, it can point to the exact
+  section, so the team can check it.
+- **Cost and context limits.** Sending 8 relevant excerpts is far cheaper and fits small local
+  models, where the whole document would not.
+
+### Why BM25 keyword search (and not embeddings by default)?
+Game documents are full of exact names: "Type B", "Nancie", "Key #2". Keyword search matches those
+reliably, runs instantly, works offline and needs no model download. Semantic search
+(sentence-transformers, as used in the course labs) is still available with `RETRIEVER=embeddings`.
+
+### Why both Ollama and Groq?
+- **Ollama (local)** keeps an unreleased game design on the team's own machine and costs nothing.
+- **Groq (cloud)** is much faster and its larger model follows instructions better, e.g. it catches
+  lore conflicts that the 3B local model misses.
+- Both speak the OpenAI API format, so **one client** serves both and switching is a single flag
+  (`--provider groq`). Groq's free tier caps output at 1000 tokens per minute, which is another
+  reason to keep a local option.
+
+### Why Gradio?
+It is the UI framework from the course labs, it builds a chat interface, file uploads, tables and
+download buttons in plain Python, and it runs locally with one command. A team member can use it
+in the browser without installing anything else. A separate web front end would add a second
+language and a build step for no gain at this size.
+
+### Why Markdown as the main format, with Word and PDF supported?
+- **Markdown headings become citations** ("Levels > Level 04 Master Bedroom > Nancie"), so answers
+  point to a precise place.
+- It is plain text, so **git tracks every change** and any AI edit can be undone with
+  `git checkout`.
+- Many teams write GDDs in Word or export them to PDF, so those are read too, and new GDDs and
+  Q&A logs can be downloaded as Word for people who live in Office.
+
+### Why the model never edits the GDD directly
+The Idea workshop's fixes are proposed by the model but **written by plain code** (`apply_edit`),
+which only accepts an exact, unique quote from a `.md`/`.txt` file inside `docs/`, and otherwise
+changes nothing. Rejected ideas can't trigger edits at all. The model suggests; the team decides.
+
+### Why SQLite for the question log, with exports on demand?
+SQLite is built into Python, survives restarts and handles a size cap (500 entries) safely.
+JSON (for tools), Markdown (for reading) and Word (for sharing) are generated only when someone
+clicks Download, so there is one source of truth.
+
+### Why tests with a fake model?
+All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
+The 137 tests replace it with a fake that returns fixed replies, so they run in about a second,
+need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
+unsafe edits) that would be hard to trigger with a real model.
+
+## What we learned from testing it
+
+- **Model size matters for judgement, not for lookup.** Both models answered factual questions
+  correctly, but the 3B local model often said "unclear" on obvious lore conflicts that Groq caught.
+- **Prompts need examples.** The first design reviewer rejected small rule tweaks as "too
+  harsh"; adding a few worked examples (revise by default, reject only with a cited reason) fixed it.
+- **Grounding holds with several GDDs loaded.** With three different games in the knowledge base,
+  answers kept each game's facts separate without extra rules.
+- **New GDDs stay honest.** A cozy cat cafe pitch produced a GDD with Story, Enemies, UI, Audio and
+  Scope left as TBD instead of invented.
 
 ## Use your own GDD
 
