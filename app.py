@@ -35,6 +35,7 @@ from lorekeeper.question_log import QuestionLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
 from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
+from lorekeeper.uploads import clear_uploads, save_uploads
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -197,6 +198,14 @@ def add_documents(files):
     retriever = make_retriever(chunks, RETRIEVER)
     return f"{message} Knowledge base now has {len(chunks)} chunks."
 
+def clear_documents():
+    """Clear uploads button: delete docs/uploads/ files and rebuild the index."""
+    global chunks, retriever
+    message = clear_uploads(UPLOAD_DIR)
+    chunks = load_docs("docs")
+    retriever = make_retriever(chunks, RETRIEVER)
+    return f"🗑️ {message} Knowledge base now has {len(chunks)} chunks."
+
 
 # ---------- Idea workshop tab ----------
 
@@ -346,6 +355,10 @@ with gr.Blocks(title="LoreKeeper") as demo:
         upload_btn = gr.Button("Add knowledge base", variant="primary")
         upload_status = gr.Markdown()
         upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
+        gr.Markdown("### Danger zone\n⚠️ **Clear uploads** permanently deletes every uploaded file "
+                    "and every GDD saved from the New GDD tab. The main GDD in `docs/` is kept.")
+        clear_up_btn = gr.Button("Clear uploads", variant="stop", size="sm")
+        clear_up_btn.click(clear_documents, outputs=upload_status)
 
     with gr.Tab("Idea workshop"):
         gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD for lore clashes, "

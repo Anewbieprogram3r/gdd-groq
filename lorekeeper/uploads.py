@@ -9,6 +9,7 @@ import os
 import shutil
 
 from .ingest import LOADERS
+from pathlib import Path
 
 
 def save_uploads(files, upload_dir):
@@ -34,3 +35,19 @@ def save_uploads(files, upload_dir):
         added.append(name)
 
     return f"Added: {', '.join(added) or 'none'}. Skipped: {', '.join(skipped) or 'none'}."
+
+def clear_uploads(upload_dir):
+    """Clear uploads button: delete every file in `upload_dir` (subfolders too),
+    keep the folder itself, never touch anything outside it.
+    Returns "Removed 2 file(s): a.md, b.docx." or "No uploads to clear."
+    """
+    folder = Path(upload_dir)
+    if not folder.is_dir():                       # missing folder -> nothing to do
+        return "No uploads to clear."
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
+    if not files:
+        return "No uploads to clear."
+    for p in files:
+        p.unlink()                                # deletes one file
+    names = ", ".join(p.name for p in files)
+    return f"Removed {len(files)} file(s): {names}."
