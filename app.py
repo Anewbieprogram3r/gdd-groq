@@ -32,6 +32,7 @@ from lorekeeper.ingest import load_docs
 from lorekeeper.question_log import QuestionLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
+from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -44,7 +45,7 @@ if "--provider" in sys.argv:  # command line wins over .env
 MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
-MAX_TOKENS = int(os.environ.get("MAX_TOKENS", 700))  # Groq free tier: 1000 output tokens/min
+MAX_TOKENS = int(os.environ.get("MAX_TOKENS", 900))  # Groq free tier: 1000 output tokens/min
 UPLOAD_DIR = "docs/uploads"
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
@@ -265,7 +266,41 @@ def apply_fix(fix):
     retriever = make_retriever(chunks, RETRIEVER)
     return f"✅ {message} Knowledge base reloaded ({len(chunks)} chunks)."
 
+# ---------- New GDD tab ----------
 
+def generate_gdd(pitch, title):
+    """Generate button: draft a new GDD from the pitch; show it and keep it in a gr.State."""
+    skel = make_skeleton(pitch, call_llm, title)
+    if skel["error"]:
+        return f"⚠️ {skel['error']}", None
+    return to_markdown(skel), skel
+
+
+def save_gdd(skel):
+    """Save to knowledge base: write docs/uploads/<Title>_GDD.md and rebuild the index."""
+    global chunks, retriever
+    if not skel:
+        return "Generate a GDD first."
+    path = save_skeleton(skel, UPLOAD_DIR)
+    chunks = load_docs("docs")
+    retriever = make_retriever(chunks, RETRIEVER)
+    return f"✅ Saved {path.name}. Ask about it in Chat ({len(chunks)} chunks)."
+
+
+def download_gdd_md(skel):
+    """Download Markdown button for the new GDD."""
+    if not skel:
+        return gr.File(visible=False)
+    path = EXPORT_DIR / "new_gdd.md"
+    path.write_text(to_markdown(skel), encoding="utf-8")
+    return gr.File(value=str(path), visible=True)
+
+
+def download_gdd_docx(skel):
+    """Download Word button for the new GDD."""
+    if not skel:
+        return gr.File(visible=False)
+    return gr.File(value=str(save_docx(skel, EXPORT_DIR / "new_gdd.docx")), visible=True)
 # ---------- the UI ----------
 
 with gr.Blocks(title="LoreKeeper") as demo:
@@ -323,6 +358,26 @@ with gr.Blocks(title="LoreKeeper") as demo:
         apply_out = gr.Markdown()
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
         apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
+
+    with gr.Tab("New GDD"):
+        gr.Markdown("Pitch a new game in a paragraph. LoreKeeper drafts a GDD with the standard "
+                    "sections and marks anything the pitch doesn't cover as **TBD**.")
+        pitch_box = gr.Textbox(label="Pitch", lines=4,
+                                placeholder="e.g. A cozy game where you run a cat cafe on a floating island.")
+        title_box = gr.Textbox(label="Title (optional)")
+        gen_btn = gr.Button("Generate", variant="primary")
+        gdd_preview = gr.Markdown()
+        gdd_state = gr.State()
+        save_btn = gr.Button("Save to knowledge base")
+        save_status = gr.Markdown()
+        gdd_md_btn = gr.Button("Download Markdown", size="sm")
+        gdd_docx_btn = gr.Button("Download Word", size="sm")
+        gdd_file = gr.File(label="Your GDD", visible=False, height=80)
+
+        gen_btn.click(generate_gdd, inputs=[pitch_box, title_box], outputs=[gdd_preview, gdd_state])
+        save_btn.click(save_gdd, inputs=gdd_state, outputs=save_status)
+        gdd_md_btn.click(download_gdd_md, inputs=gdd_state, outputs=gdd_file)
+        gdd_docx_btn.click(download_gdd_docx, inputs=gdd_state, outputs=gdd_file)
 
     with gr.Tab("Question log"):
         refresh = gr.Button("Refresh")
