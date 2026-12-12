@@ -171,9 +171,9 @@ def download_markdown():
 
 
 def clear_history():
-    """Clear history button: wipe the log and refresh both tables."""
+    """Clear history button: wipe the saved log (press Refresh on the Question log tab to see it empty)."""
     question_log.clear()
-    return history_table(), topics_table()
+    return "🗑️ History cleared."
 
 
 # ---------- Documents tab ----------
@@ -274,6 +274,21 @@ with gr.Blocks(title="LoreKeeper") as demo:
             ],
         )
 
+        # Under the chat: export buttons and Clear history, one per line.
+        with gr.Column():
+            gr.Markdown("### Export saved questions and answers")
+            json_btn = gr.Button("Download JSON", size="sm")
+            md_btn = gr.Button("Download Markdown", size="sm")
+            export_file = gr.File(label="Your export", visible=False, height=80)
+
+            gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
+                        "question and answer. Download a copy first if you want to keep it.")
+            clear_btn = gr.Button("Clear history", variant="stop", size="sm")
+            clear_status = gr.Markdown()
+        json_btn.click(download_json, outputs=export_file)
+        md_btn.click(download_markdown, outputs=export_file)
+        clear_btn.click(clear_history, outputs=clear_status)
+
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
         upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt", ".docx"])
@@ -307,23 +322,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
         topics_df = gr.Dataframe(headers=["GDD file", "Questions"], value=topics_table,
                                  interactive=False)
 
-        # Narrow left column so the buttons don't stretch across the whole page.
-        with gr.Row():
-            with gr.Column(scale=1, min_width=280):
-                gr.Markdown("### Export")
-                json_btn = gr.Button("Download JSON", size="sm")
-                md_btn = gr.Button("Download Markdown", size="sm")
-                export_file = gr.File(label="Your export", visible=False, height=80)
-
-                gr.Markdown("### Danger zone\n⚠️ **Clear history** permanently deletes every saved "
-                            "question and answer. Download a copy first if you want to keep it.")
-                clear_btn = gr.Button("Clear history", variant="stop", size="sm")
-            gr.Column(scale=3)  # empty space on the right
-
         refresh.click(lambda: (history_table(), topics_table()), outputs=[history_df, topics_df])
-        json_btn.click(download_json, outputs=export_file)
-        md_btn.click(download_markdown, outputs=export_file)
-        clear_btn.click(clear_history, outputs=[history_df, topics_df])
 
 
 if __name__ == "__main__":
