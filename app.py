@@ -37,6 +37,7 @@ from lorekeeper.retriever import make_retriever
 from lorekeeper.uploads import save_uploads
 from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
 from lorekeeper.uploads import clear_uploads, save_uploads
+from lorekeeper.audit import audit_gdd, fix_for_finding
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -278,6 +279,43 @@ def apply_fix(fix):
     retriever = make_retriever(chunks, RETRIEVER)
     return f"✅ {message} Knowledge base reloaded ({len(chunks)} chunks)."
 
+def gdd_files():
+    """File names in the knowledge base, for the audit dropdown."""
+    return sorted({c.source for c in chunks})
+
+
+def run_audit(source):
+    """Audit button: list contradictions inside one GDD, numbered, with both sections cited."""
+    if not source:
+        return "Pick a GDD first.", None
+    r = audit_gdd(chunks, call_llm, source)
+    if r["error"]:
+        return f"⚠️ {r['error']}", None
+    if not r["findings"]:
+        return f"✅ {r['summary'] or 'No contradictions found.'}", r
+    lines = [f"## ❌ {len(r['findings'])} contradiction(s) found", r["summary"]]
+    for i, f in enumerate(r["findings"], 1):
+        badge = "🔴 high" if f["severity"] == "high" else "🟡 low"
+        lines.append(f"**{i}. {badge}**: {f['explanation']}\n"
+                     f"- **A:** {f['a_says']}  _({f['a_source']})_\n"
+                     f"- **B:** {f['b_says']}  _({f['b_source']})_")
+    return "\n\n".join(lines), r
+
+
+def suggest_audit_fix(audit, number, keep):
+    """Suggest fix (audit): rewrite the losing side of finding #number. Reuses the idea-fix preview."""
+    if not audit or not audit["findings"]:
+        return "Run an audit first.", None
+    if not number or not 1 <= int(number) <= len(audit["findings"]):
+        return "Pick a finding number from the list.", None
+    f = audit["findings"][int(number) - 1]
+    fix = fix_for_finding(f, "a" if keep.startswith("Keep A") else "b", chunks, call_llm)
+    if fix["error"]:
+        return f"⚠️ {fix['error']}", None
+    preview = (f"**File:** {fix['file']}\n\n**Before:**\n> {fix['before']}\n\n"
+               f"**After:**\n> {fix['after']}\n\n_{fix['reason']}_")
+    return preview, fix
+
 # ---------- New GDD tab ----------
 
 def generate_gdd(pitch, title):
@@ -361,21 +399,41 @@ with gr.Blocks(title="LoreKeeper") as demo:
         clear_up_btn = gr.Button("Clear uploads", variant="stop", size="sm")
         clear_up_btn.click(clear_documents, outputs=upload_status)
 
-    with gr.Tab("Idea workshop"):
-        gr.Markdown("Pitch a new idea. LoreKeeper checks it against the GDD for lore clashes, "
-                    "then reviews it as a lead designer (accept / revise / reject).")
+    with gr.Tab("Review"):
+        gr.Markdown("## Audit the GDD\nFind places where the GDD contradicts itself, then fix them safely.")
+        audit_file = gr.Dropdown(choices=gdd_files(), label="GDD to audit",
+                                 value=(gdd_files() or [None])[0])
+        audit_btn = gr.Button("Audit GDD", variant="primary")
+        audit_out = gr.Markdown()
+        audit_state = gr.State()
+        finding_no = gr.Number(label="Finding #", value=1, precision=0)
+        keep_choice = gr.Radio(["Keep A (rewrite B)", "Keep B (rewrite A)"], value="Keep A (rewrite B)",
+                               label="Which side is correct?")
+        audit_fix_btn = gr.Button("Suggest fix")
+        audit_fix_out = gr.Markdown()
+        audit_fix_state = gr.State()
+        audit_apply_btn = gr.Button("Apply to GDD", variant="stop")
+        audit_apply_out = gr.Markdown()
+
+        audit_btn.click(run_audit, inputs=audit_file, outputs=[audit_out, audit_state])
+        audit_fix_btn.click(suggest_audit_fix, inputs=[audit_state, finding_no, keep_choice],
+                            outputs=[audit_fix_out, audit_fix_state])
+        audit_apply_btn.click(apply_fix, inputs=audit_fix_state, outputs=audit_apply_out)
+
+        gr.Markdown("---\n## Check a new idea")
+        gr.Markdown("Pitch an idea. LoreKeeper checks it against the GDD for lore clashes, "
+                    "then gives a quick design review (accept / revise / reject).")
         idea_box = gr.Textbox(label="Your idea", lines=3,
                               placeholder="e.g. Add a third key hidden in the attic that opens the Locked Room.")
-        check_btn = gr.Button("Check idea", variant="primary")
+        check_btn = gr.Button("Check idea")
         check_out = gr.Markdown()
         check_state = gr.State()
         fix_state = gr.State()
-        check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
-        with gr.Row():
-            fix_btn = gr.Button("Suggest fix")
-            apply_btn = gr.Button("Apply to GDD", variant="stop")
+        fix_btn = gr.Button("Suggest fix for this idea")
         fix_out = gr.Markdown()
+        apply_btn = gr.Button("Apply idea fix to GDD", variant="stop")
         apply_out = gr.Markdown()
+        check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
         apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
 
