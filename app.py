@@ -5,9 +5,10 @@ Tabs:
 - Chat:          ask about the GDD; answers come only from the GDD files in docs/ (RAG)
                  and cite the sections they used. Under the chat: download the saved
                  questions and answers (JSON / Markdown / Word) or clear them.
+- Review:        audit a GDD file for contradictions and gaps, or check a new idea against
+                 the GDD; then preview a fix and apply it (undo with git).
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
                  Clear uploads empties docs/uploads/ (the main GDD in docs/ is kept).
-- Idea workshop: pitch an idea; get a lore check, a design review, and an optional GDD fix.
 - New GDD:       pitch a new game; get a GDD draft (TBD where unknown), save it to the
                  knowledge base as Markdown or Word, or just download it.
 - Question log:  recent questions, and which GDD files come up most.
@@ -34,7 +35,6 @@ from lorekeeper.ideas import check_idea, propose_fix
 from lorekeeper.ingest import load_docs
 from lorekeeper.question_log import QuestionLog
 from lorekeeper.retriever import make_retriever
-from lorekeeper.uploads import save_uploads
 from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
 from lorekeeper.uploads import clear_uploads, save_uploads
 from lorekeeper.audit import audit_gdd, fix_for_finding
@@ -209,7 +209,7 @@ def clear_documents():
     return f"🗑️ {message} Knowledge base now has {len(chunks)} chunks."
 
 
-# ---------- Idea workshop tab ----------
+# ---------- Review tab: check a new idea ----------
 
 def call_llm(messages):
     """The real model, in the shape lorekeeper/ideas.py expects: messages in, text out."""
@@ -292,8 +292,8 @@ def run_audit(source):
     if r["error"]:
         return f"⚠️ {r['error']}", None
     if not r["findings"]:
-        return f"✅ {r['summary'] or 'No contradictions found.'}", r
-    lines = [f"## ❌ {len(r['findings'])} contradiction(s) found", r["summary"]]
+        return f"✅ {r['summary'] or 'No problems found.'}", r
+    lines = [f"## ❌ {len(r['findings'])} problem(s) found", r["summary"]]
     for i, f in enumerate(r["findings"], 1):
         badge = "🔴 high" if f["severity"] == "high" else "🟡 low"
         lines.append(f"**{i}. {badge}**: {f['explanation']}\n"
@@ -388,17 +388,6 @@ with gr.Blocks(title="LoreKeeper") as demo:
         docx_btn.click(download_docx, outputs=export_file)
         clear_btn.click(clear_history, outputs=clear_status)
 
-    with gr.Tab("Documents"):
-        gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
-        upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt", ".docx"])
-        upload_btn = gr.Button("Add knowledge base", variant="primary")
-        upload_status = gr.Markdown()
-        upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
-        gr.Markdown("### Danger zone\n⚠️ **Clear uploads** permanently deletes every uploaded file "
-                    "and every GDD saved from the New GDD tab. The main GDD in `docs/` is kept.")
-        clear_up_btn = gr.Button("Clear uploads", variant="stop", size="sm")
-        clear_up_btn.click(clear_documents, outputs=upload_status)
-
     with gr.Tab("Review"):
         gr.Markdown("## Audit the GDD\nFind places where the GDD contradicts itself, then fix them safely.")
         audit_file = gr.Dropdown(choices=gdd_files(), label="GDD to audit",
@@ -437,6 +426,17 @@ with gr.Blocks(title="LoreKeeper") as demo:
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
         apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
 
+    with gr.Tab("Documents"):
+        gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
+        upload_box = gr.File(file_count="multiple", file_types=[".pdf", ".md", ".txt", ".docx"])
+        upload_btn = gr.Button("Add knowledge base", variant="primary")
+        upload_status = gr.Markdown()
+        upload_btn.click(add_documents, inputs=upload_box, outputs=upload_status)
+        gr.Markdown("### Danger zone\n⚠️ **Clear uploads** permanently deletes every uploaded file "
+                    "and every GDD saved from the New GDD tab. The main GDD in `docs/` is kept.")
+        clear_up_btn = gr.Button("Clear uploads", variant="stop", size="sm")
+        clear_up_btn.click(clear_documents, outputs=upload_status)
+
     with gr.Tab("New GDD"):
         gr.Markdown("Pitch a new game in a paragraph. LoreKeeper drafts a GDD with the standard "
                     "sections and marks anything the pitch doesn't cover as **TBD**.")
@@ -446,7 +446,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
         gen_btn = gr.Button("Generate", variant="primary")
         gdd_preview = gr.Markdown()
         gdd_state = gr.State()
-        gr.Markdown("### Save to knowledge base\nMarkdown can be edited later in the Idea workshop; "
+        gr.Markdown("### Save to knowledge base\nMarkdown can be fixed later in the Review tab; "
                     "Word can't. Both are searchable in Chat.")
         save_md_btn = gr.Button("Save as Markdown")
         save_docx_btn = gr.Button("Save as Word")

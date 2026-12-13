@@ -10,10 +10,14 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
    Chat tab      │  question ─► retriever.search ─► top 8 chunks ─► LLM ─► answer + [n] sources   │
                  │                                                          └─► question_log      │
                  │  Download JSON / Markdown / Word, Clear history ─► question_log.export_*/clear │
-   Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
                  │                                                                                │
-   Idea workshop │  idea ─► ideas.check_idea ─► lore verdict + design review                      │
-                 │            └─► ideas.propose_fix ─► preview ─► edits.apply_edit ─► GDD file    │
+   Review tab    │  GDD file ─► audit.audit_gdd ─► findings (A vs B, both cited)                  │
+                 │                └─► audit.fix_for_finding(keep A|B) ─┐                          │
+                 │  idea ─► ideas.check_idea ─► lore + design review   │                          │
+                 │            └─► ideas.propose_fix ◄──────────────────┘                          │
+                 │                    └─► preview ─► edits.apply_edit (no AI) ─► GDD file         │
+                 │                                                                                │
+   Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
                  │                                                                                │
    New GDD       │  pitch ─► skeleton.make_skeleton ─► preview ─► save_skeleton (.md/.docx)       │
                  │                                                                                │
@@ -43,12 +47,16 @@ function, and the tests pass a fake one).
 - **Under the chat:** `download_json()`, `download_markdown()` and `download_docx()` write an
   export to the temp folder and reveal it in a file box; `clear_history()` wipes the log (with a
   warning above the button).
+- **Review:** `call_llm()` adapts the client to `llm(messages) -> str`.
+  - *Audit the GDD:* `gdd_files()` fills the dropdown; `run_audit(source)` renders numbered findings
+    (🔴 high / 🟡 low, both sections cited); `suggest_audit_fix(audit, number, keep)` previews a fix
+    for one finding, rewriting the side the user did not keep.
+  - *Check a new idea:* `run_check()` renders the lore + design review; `suggest_fix()` previews a fix.
+  - `apply_fix()` writes either kind of fix and rebuilds the index. The last audit, review and fix
+    are kept between clicks in `gr.State`.
 - **Documents:** `add_documents()` saves uploads and `clear_documents()` (Clear uploads, with a
   warning) empties `docs/uploads/`; both rebuild `chunks` and `retriever` (as globals)
   so new files are searchable without a restart.
-- **Idea workshop:** `call_llm()` adapts the client to `llm(messages) -> str`. `run_check()` renders
-  the review; `suggest_fix()` and `apply_fix()` drive the edit flow. The last review and the last
-  suggested fix are kept between clicks in `gr.State`.
 - **New GDD:** `generate_gdd()` drafts a GDD from a pitch (kept in `gr.State`); `save_gdd(skel, fmt)`
   writes it to `docs/uploads/` as Markdown or Word and rebuilds the index, so Chat can answer about it
   at once. `download_gdd_md()` / `download_gdd_docx()` give a copy without saving.
@@ -66,7 +74,19 @@ function, and the tests pass a fake one).
   base returns `[]`.
 - `EmbeddingRetriever` (optional): semantic search with sentence-transformers.
 
-### `lorekeeper/ideas.py`: the idea workshop
+### `lorekeeper/audit.py`: audit a GDD (linter style)
+- Three steps: **find** (`audit_gdd`), **suggest** (`fix_for_finding`), **apply** (`edits.apply_edit`).
+- `audit_gdd(chunks, llm, source)` takes every section of ONE file (skipping heading-only chunks
+  under 40 characters), numbers them, and makes **one** model call: the GDD is only a few thousand
+  tokens, so no retrieval is needed. The prompt asks for CONTRADICTIONS (pay attention to names,
+  including asset and audio file names) and GAPS (e.g. a tutorial that leaves out a mechanic).
+- Findings are validated in code: section numbers must be different and in range, duplicate pairs
+  are dropped, severity becomes `high` or `low`, and citations come from our chunks, not the model.
+- `fix_for_finding(finding, keep, chunks, llm)`: the user says which side is right (`"a"` or `"b"`);
+  the other side is rewritten through `ideas.propose_fix`, so audit fixes get the same quote
+  matching and safety checks as idea fixes.
+
+### `lorekeeper/ideas.py`: check a new idea
 - `check_idea(idea, retriever, llm)` makes **one** model call that returns two verdicts:
   - **Lore:** `consistent` / `conflicts` / `unclear`, i.e. does the idea contradict a stated fact?
   - **Design:** `accept` / `revise` / `reject`, i.e. does it fit the pillars, scope and tone?
@@ -120,6 +140,7 @@ function, and the tests pass a fake one).
 | `test_ideas.py` | JSON parsing, lore verdicts, made-up citations dropped, model errors |
 | `test_review.py` | design review rules (reject needs evidence, conflicts can't be accepted) |
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
+| `test_audit.py` | findings validated (bad/out-of-range/duplicate numbers, severity), citations from our chunks, one file only, model errors, fix rewrites the side not kept |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
 | `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |

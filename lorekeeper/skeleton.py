@@ -34,7 +34,7 @@ def to_markdown(skel) -> str:
 def save_skeleton(skel, folder="docs/uploads", fmt="md") -> Path:
     """Save as <Title>_GDD.md (or .docx with fmt="docx") in `folder`; never overwrite (adds _2, _3, ...).
 
-    Markdown is the better choice for a GDD you'll keep working on: the Idea workshop can
+    Markdown is the better choice for a GDD you'll keep working on: the Review tab can
     edit .md files but not .docx ones. Both are searchable in Chat.
     """
     if fmt not in ("md", "docx"):

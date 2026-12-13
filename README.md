@@ -1,7 +1,10 @@
 # LoreKeeper
 
-An AI assistant for a **game design document (GDD)**. Ask questions about your game's story, mechanics,
-levels, UI or audio and get answers grounded in the GDD, with a citation to the exact section.
+**A linter for your game design document (GDD): it finds contradictions before they become bugs.**
+
+LoreKeeper audits a GDD for places where it disagrees with itself or leaves a gap, cites both
+sections, and proposes an exact fix that plain code applies (undo with git). It also checks new
+ideas against the GDD, answers questions with citations, and drafts new GDDs from a pitch.
 
 The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-clear action game
 (GAM200, team SofaSpuds).
@@ -27,8 +30,9 @@ plus the producer or PM who owns the GDD. The project grew out of the author's e
 
 | Need | Feature |
 |---|---|
+| "Is our GDD consistent?" | **Review → Audit the GDD** lists contradictions and gaps between sections, citing both, then previews a fix for the side you say is wrong and applies it safely |
 | "What does the GDD say about X?" | **Chat** answers only from the GDD, cites the exact section, and says so when the answer isn't there |
-| "Does my idea fit?" | **Idea workshop** checks it against the lore, reviews it as a lead designer (accept / revise / reject) and can apply a safe fix to the GDD |
+| "Does my idea fit?" | **Review → Check a new idea** checks it against the lore, reviews it as a lead designer (accept / revise / reject) and can apply a safe fix to the GDD |
 | "We're starting a new game" | **New GDD** turns a one-paragraph pitch into a GDD with standard sections, marking unknowns as TBD |
 | "Our docs are in Word / PDF" | **Documents** loads .md, .txt, .pdf and .docx, searchable right away |
 | "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
@@ -40,11 +44,12 @@ plus the producer or PM who owns the GDD. The project grew out of the author's e
 | 1 | Gradio chat UI, local (Ollama) or cloud (Groq) LLM | Done |
 | 2 | RAG over `docs/` with section citations, question log | Done |
 | 3 | Upload tab (.pdf, .md, .txt, .docx), searchable immediately; Clear uploads button | Done |
-| 4 | Idea workshop: lore check, design review (accept/revise/reject), safe GDD edits | Done |
+| 4 | Review tab, check a new idea: lore check, design review (accept/revise/reject), safe GDD edits | Done |
 | 5 | Save answers + JSON / Markdown / Word export of the question log (buttons under the chat) | Done |
 | 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |
-| 7 | GDD audit agent and LoreKeeper tools (idea check, new GDD) exposed via MCP | Planned |
-| 8 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 7 | Review tab, audit the GDD: contradictions and gaps, cited, with suggested fixes | Done |
+| 8 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
+| 9 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Run it
 
@@ -141,8 +146,13 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
   **Question log** tab. Buttons under the chat export it as JSON, Markdown or Word, or clear it.
 - On Groq's free tier, answers are capped at `MAX_TOKENS` (default 900), because the tier allows 1000 output
   tokens per minute. If you hit a 429 error, wait a minute or run with `--provider ollama`.
-- `lorekeeper/ideas.py` powers the **Idea workshop**; `lorekeeper/edits.py` is the only code that
-  writes to the GDD, and refuses any edit that isn't exact and unambiguous.
+- The **Review** tab works in three steps, like a linter:
+  1. **Find** (`audit.audit_gdd`, or `ideas.check_idea` for a new idea): one model call reads the
+     GDD and returns numbered, cited findings. Nothing is changed.
+  2. **Suggest fix** (`audit.fix_for_finding` → `ideas.propose_fix`): for ONE finding, the user says
+     which side is right, and the model writes an exact before → after for the other side. Preview only.
+  3. **Apply** (`edits.apply_edit`): plain code, no AI. It is the only code that writes to the GDD,
+     and refuses any edit that isn't exact and unambiguous.
 - `lorekeeper/skeleton.py` powers the **New GDD** tab: a pitch becomes a GDD with the standard
   sections (anything the pitch doesn't cover is marked TBD), saved into the knowledge base.
 
@@ -195,9 +205,10 @@ language and a build step for no gain at this size.
   Q&A logs can be downloaded as Word for people who live in Office.
 
 ### Why the model never edits the GDD directly
-The Idea workshop's fixes are proposed by the model but **written by plain code** (`apply_edit`),
+The Review tab's fixes are proposed by the model but **written by plain code** (`apply_edit`),
 which only accepts an exact, unique quote from a `.md`/`.txt` file inside `docs/`, and otherwise
-changes nothing. Rejected ideas can't trigger edits at all. The model suggests; the team decides.
+changes nothing. The model also can't decide which side of a contradiction is right: the user
+picks it before any fix is written. Rejected ideas can't trigger edits at all. The model suggests; the team decides.
 
 ### Why SQLite for the question log, with exports on demand?
 SQLite is built into Python, survives restarts and handles a size cap (500 entries) safely.
@@ -206,11 +217,16 @@ clicks Download, so there is one source of truth.
 
 ### Why tests with a fake model?
 All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
-The 137 tests replace it with a fake that returns fixed replies, so they run in about a second,
+The 151 tests replace it with a fake that returns fixed replies, so they run in about a second,
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 
 ## What testing showed
+
+- **The audit finds real problems, but not all of them.** On the *Bloody Good Curry* GDD it found that
+  the tutorial teaches melee and ranged attacks but never the slow (charm) attack, a gap the team
+  missed. It also raised one false alarm and missed the Type A/B vs Fire/Water mismatch, because the
+  Fire/Water names only appear in audio file names. Planted contradictions in the evals measure this properly.
 
 - **Model size matters for judgement, not for lookup.** Both models answered factual questions
   correctly, but the 3B local model often said "unclear" on obvious lore conflicts that Groq caught.

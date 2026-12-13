@@ -1,4 +1,13 @@
-"""GDD audit: find places where one GDD contradicts itself, and fix them safely."""
+"""
+GDD audit (Review tab): find places where one GDD contradicts itself or leaves a gap,
+then turn one finding into a safe fix.
+
+Three steps, each its own function or module:
+- audit_gdd        diagnose: one model call over the whole file, returns cited findings. Read-only.
+- fix_for_finding  prescribe: for ONE finding and the side the user says is right, ask the model
+                   for an exact before -> after rewrite of the other side (preview only).
+- edits.apply_edit apply: plain code, no AI, writes the change after safety checks.
+"""
 from lorekeeper.ideas import parse_json, propose_fix
 
 AUDIT_PROMPT = """You are a lead designer auditing a game design document (GDD) for problems.
@@ -17,6 +26,16 @@ Use "high" if it would confuse the team or players. Most serious first. If there
 
 
 def audit_gdd(chunks, llm, source) -> dict:
+    """Audit one GDD file (source) for contradictions and gaps between its sections.
+
+    The GDD is small (a few thousand tokens), so every section goes into ONE model call.
+    The model's findings are checked in code: section numbers must be ints in range and
+    different, duplicate pairs are dropped, severity becomes "high" or "low", and the
+    citations are filled from our own chunks (never trusted from the model).
+
+    Returns {"findings": [{a_says, a_source, b_says, b_source, explanation, severity}],
+             "summary": str, "error": str | None}.
+    """
     result = {"findings": [], "summary": "", "error": None}
     # A: sections of this file only, skipping tiny heading-only ones
     sections = [c for c in chunks if c.source == source and len(c.text.strip()) >= 40]

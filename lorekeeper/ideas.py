@@ -1,5 +1,6 @@
 """
-Idea workshop: review a new design idea against the GDD, and suggest GDD fixes.
+Check a new idea (Review tab): review it against the GDD, and suggest GDD fixes.
+propose_fix is also used by audit.fix_for_finding.
 
 check_idea  -> two verdicts in one model call:
                lore:   consistent / conflicts / unclear (does it contradict a stated fact?)
