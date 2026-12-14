@@ -33,6 +33,7 @@ class BM25Retriever:
     """Keyword search over chunks with the BM25 ranking formula."""
 
     def __init__(self, chunks: list[Chunk]):
+        """Index the chunks (text plus citation) for BM25 keyword search."""
         from rank_bm25 import BM25Okapi
 
         self.chunks = chunks
@@ -53,6 +54,7 @@ class EmbeddingRetriever:
     """Semantic search: finds chunks with similar meaning even if the words differ."""
 
     def __init__(self, chunks: list[Chunk], model_name: str = "all-MiniLM-L6-v2"):
+        """Embed every chunk once with a sentence-transformers model."""
         import numpy as np
         from sentence_transformers import SentenceTransformer
 

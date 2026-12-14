@@ -6,12 +6,24 @@ LoreKeeper audits a GDD for places where it disagrees with itself or leaves a ga
 sections, and proposes an exact fix that plain code applies (undo with git). It also checks new
 ideas against the GDD, answers questions with citations, and drafts new GDDs from a pitch.
 
+**Who it's for:** designers, programmers, artists and audio people on a small game team, and the
+producer or PM who owns the GDD.
+
 The repo ships with two small, made-up example GDDs in `docs/`: **Lantern Tide** (a cozy lighthouse
 puzzle game) and **Neon Noodle Rush** (an arcade noodle-delivery racer). The author's team GDD for
 *Bloody Good Curry* (GAM200), which the project was developed and demoed on, is a team document and is
 not included.
 
-## The problem and who it's for
+## Problem statement
+
+A game team's GDD is long, changes every week and is written by several people, so it quietly
+contradicts itself, and those contradictions turn into bugs and rework once they are built.
+LoreKeeper catches them early: it reads the whole document, points to the two sections that
+disagree, and only changes the GDD after a person picks the correct side. AI fits this job because
+the problems are in meaning ("Type A ghost" in one section vs "Fire ghost" in another), not exact
+text that a search or spell-check could catch.
+
+### In more detail
 
 On a student game team, the GDD is the single source of truth, and nobody reads it end to end.
 It is long (dozens of sections across story, combat, levels, UI and audio), it changes every week,
@@ -24,8 +36,7 @@ and different people write different parts. In practice this means:
 - **The document drifts out of sync with itself.** In the *Bloody Good Curry* GDD, the design section describes
   Type A/B ghosts while the audio section lists Fire/Water ghosts. Nobody caught it during the project.
 
-**Who uses LoreKeeper:** designers, programmers, artists and audio people on a small game team,
-plus the producer or PM who owns the GDD. The project grew out of the author's experience as PM on
+The project grew out of the author's experience as PM on
 *Bloody Good Curry*, where these problems came up throughout development.
 
 **What it does for them:**
@@ -38,6 +49,19 @@ plus the producer or PM who owns the GDD. The project grew out of the author's e
 | "We're starting a new game" | **New GDD** turns a one-paragraph pitch into a GDD with standard sections, marking unknowns as TBD |
 | "Our docs are in Word / PDF" | **Documents** loads .md, .txt, .pdf and .docx, searchable right away |
 | "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
+
+## Technology stack
+
+| Part | Used |
+|---|---|
+| Language | Python 3.10+ (developed on 3.12) |
+| AI model | **Ollama** (local, default `qwen2.5:3b`) or **Groq** API (cloud, default `qwen/qwen3.8-27b`), both through the `openai` Python SDK |
+| UI | Gradio 6 |
+| Search (RAG) | `rank_bm25` keyword search; optional `sentence-transformers` embeddings |
+| Files | `pypdf` (PDF), `python-docx` (Word read and write) |
+| Storage | SQLite (built into Python) for the question log |
+| Config | `python-dotenv` (`.env`, see `.env.example`) |
+| Tests | `pytest`, with a fake model so no API key is needed |
 
 ## Status
 
@@ -53,59 +77,45 @@ plus the producer or PM who owns the GDD. The project grew out of the author's e
 | 8 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
 | 9 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
-## Run it
+## Setup instructions
 
-LoreKeeper can use a **local model with Ollama** (free, offline, the GDD never leaves your machine)
-or a **cloud model on Groq** (faster, needs a free API key). Both use the same OpenAI-compatible API,
-so switching is a single setting.
+LoreKeeper runs with a **local model in Ollama** (free, offline, the GDD never leaves your machine) or
+a **cloud model on Groq** (faster and smarter, needs a free API key). One setting switches between them.
 
-### 1. Install
-
-```bash
-python -m venv venv
-# Windows: venv\Scripts\activate    macOS/Linux: source venv/bin/activate
-pip install -r requirements.txt
-```
-
-### 2. Pick a provider
-
-**Option A: Ollama (local, default)**
-
-1. Install Ollama from https://ollama.com and start it.
-2. Download a model: `ollama pull qwen2.5:3b` (or `qwen2.5:7b` for better answers if your laptop can handle it).
-
-**Option B: Groq (cloud)**
-
-1. Get a free API key at https://console.groq.com/keys.
-
-### 3. Create a `.env` file in the project folder
-
-```
-PROVIDER=ollama              # or: groq
-GROQ_API_KEY=your-key-here   # only needed when PROVIDER=groq
-# MODEL=qwen2.5:7b           # optional: override the default model
-# RETRIEVER=bm25             # optional: bm25 (default) or embeddings
-# MAX_TOKENS=900             # optional: longest reply (Groq free tier allows 1000/min)
-```
-
-`.env` is git-ignored, so your key is never committed.
+1. **Clone the repository**
+   ```bash
+   git clone https://github.com/Anewbieprogram3r/gdd-groq.git
+   cd gdd-groq
+   ```
+2. **Install the dependencies** (Python 3.10 or later)
+   ```bash
+   python -m venv venv
+   # Windows: venv\Scripts\activate    macOS/Linux: source venv/bin/activate
+   pip install -r requirements.txt
+   ```
+3. **Set up a model provider** (pick one)
+   - *Ollama (default):* install it from https://ollama.com, start it, then run `ollama pull qwen2.5:3b`.
+   - *Groq:* get a free API key at https://console.groq.com/keys.
+4. **Create your `.env`** by copying the example, then edit it:
+   ```bash
+   cp .env.example .env        # Windows: copy .env.example .env
+   ```
+   Set `PROVIDER=ollama` or `PROVIDER=groq`, and for Groq paste your key into `GROQ_API_KEY`.
+   `.env` is git-ignored, so the key is never committed.
+5. **Run the app**
+   ```bash
+   python app.py                    # provider from .env
+   python app.py --provider groq    # or --provider ollama, overrides .env
+   ```
+   The first line printed shows the provider and model, e.g.
+   `Using ollama (qwen2.5:3b). Loaded 40 chunks from docs/ using bm25 retrieval`.
+6. **Open** the local URL Gradio prints (usually http://127.0.0.1:7860).
 
 | Setting | Ollama default | Groq default |
 |---|---|---|
 | Endpoint | `http://localhost:11434/v1` | `https://api.groq.com/openai/v1` |
 | Model | `qwen2.5:3b` | `qwen/qwen3.8-27b` |
 | Needs a key | No | Yes (`GROQ_API_KEY`) |
-
-### 4. Start it
-
-```bash
-python app.py                    # provider from .env (default: ollama)
-python app.py --provider groq    # or --provider ollama, overrides .env
-```
-
-The first line printed shows which provider and model are in use, e.g.
-`Using ollama (qwen2.5:3b). Loaded 40 chunks from docs/ using bm25 retrieval`.
-Then open the local URL Gradio prints (usually http://127.0.0.1:7860).
 
 ### Troubleshooting
 
@@ -125,6 +135,62 @@ python -m pytest
 ```
 
 The tests use a fake model, so they run in about a second with no Ollama or Groq needed.
+
+## Usage examples
+
+All examples use the two example GDDs that ship in `docs/`. Model wording varies from run to run;
+the facts and citations are what matter.
+
+**1. Ask a question (Chat tab)**
+
+> **Input:** How many keys open the Lamp Room?
+>
+> **Output:** The Lamp Room needs 3 keys: Key #1 from the Fishmonger's cellar (Level 02), Key #2 from
+> the Tide Pools puzzle (Level 04) and Key #3 from the Storm Warden (Level 06) [1].
+> *Sources: Lantern_Tide_GDD.md (Mechanics > The Lamp Room)*
+
+**2. Ask something the GDD doesn't cover (Chat tab)**
+
+> **Input:** What is the multiplayer mode in Lantern Tide?
+>
+> **Output:** I couldn't find this in the design document.
+
+This reply is forced by code, not left to the model, so LoreKeeper never invents design as canon.
+
+**3. Check a new idea (Review tab)**
+
+> **Input:** The Lamp Room should only need 2 keys.
+>
+> **Output:** ❌ Conflicts with the GDD. *Idea says:* the Lamp Room needs 2 keys. *GDD says:* the Lamp Room
+> requires 3 keys (Lantern_Tide_GDD.md, Mechanics > The Lamp Room). Design review: **revise**.
+> "Suggest fix" then previews *Before:* "requires 3 keys" → *After:* "requires 2 keys", and
+> "Apply to GDD" writes it (undo with `git checkout docs/Lantern_Tide_GDD.md`).
+
+**4. Audit the GDD (Review tab):** pick a GDD and click **Audit GDD**. You get a numbered list of
+contradictions and gaps, each citing both sections; pick one, choose which side is right, and preview the fix.
+
+## Known limitations
+
+- **The audit misses some problems and raises some false alarms.** On the author's team GDD it found a
+  real gap (the tutorial never teaches one of the three attacks) but missed that enemies are called
+  Type A/B in the design and Fire/Water in the audio file names, and flagged one non-issue. Treat it as
+  a second reader, not a guarantee.
+- **Small local models judge poorly.** `qwen2.5:3b` answers factual questions well but often says
+  "unclear" on obvious conflicts that the Groq model catches.
+- **Only Markdown and text GDDs can be edited.** Word and PDF files are read and audited, but fixes can't
+  be applied to them. Images in PDFs (art pages) aren't read at all.
+- **One user at a time.** Edits write straight to the file, with git as the history; there is no
+  multi-user locking or built-in version list yet.
+- **Groq's free tier is rate-limited** (1000 output tokens per minute), so heavy use hits 429 errors;
+  wait a minute or switch to Ollama.
+
+## Future improvements
+
+- **GDD versions:** save a snapshot every time a fix is applied, with a list to compare and restore v1, v2, ...
+- **Team suggestions:** let teammates submit fixes to a shared inbox that the GDD owner approves,
+  so the GDD is edited by the team like a shared doc but every change is still reviewed.
+- **Agent access through MCP:** expose the audit, idea check and New GDD as tools so an AI agent can
+  run a full audit-fix-re-audit loop, with a person approving each edit.
 
 ## How it works
 
