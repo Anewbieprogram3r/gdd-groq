@@ -14,3 +14,5 @@ study_log.db
 question_log.db
 docs/uploads/# Your own GDDs that must never be committed (e.g. a team project under NDA)
 docs/private/
+# Local GDD version history (v1, v2, ...) made by the app
+gdd_versions/
