@@ -12,4 +12,5 @@ build/
 *.db
 study_log.db
 question_log.db
-docs/uploads/
+docs/uploads/# Your own GDDs that must never be committed (e.g. a team project under NDA)
+docs/private/

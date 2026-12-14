@@ -6,8 +6,10 @@ LoreKeeper audits a GDD for places where it disagrees with itself or leaves a ga
 sections, and proposes an exact fix that plain code applies (undo with git). It also checks new
 ideas against the GDD, answers questions with citations, and drafts new GDDs from a pitch.
 
-The included example is the GDD for **Bloody Good Curry**, a top-down 2D wave-clear action game
-(GAM200, team SofaSpuds).
+The repo ships with two small, made-up example GDDs in `docs/`: **Lantern Tide** (a cozy lighthouse
+puzzle game) and **Neon Noodle Rush** (an arcade noodle-delivery racer). The author's team GDD for
+*Bloody Good Curry* (GAM200), which the project was developed and demoed on, is a team document and is
+not included.
 
 ## The problem and who it's for
 
@@ -102,7 +104,7 @@ python app.py --provider groq    # or --provider ollama, overrides .env
 ```
 
 The first line printed shows which provider and model are in use, e.g.
-`Using ollama (qwen2.5:3b). Loaded 39 chunks from docs/ using bm25 retrieval`.
+`Using ollama (qwen2.5:3b). Loaded 40 chunks from docs/ using bm25 retrieval`.
 Then open the local URL Gradio prints (usually http://127.0.0.1:7860).
 
 ### Troubleshooting
@@ -241,10 +243,16 @@ unsafe edits) that would be hard to trigger with a real model.
 
 Put `.md`, `.txt`, `.pdf` or `.docx` files in `docs/` and restart, or upload them in the **Documents** tab. Markdown with `#` headings gives the best citations.
 
+To keep a GDD out of git (for example a team project you can't publish), put it in `docs/private/`.
+That folder is git-ignored but still loaded, audited and editable like the rest of `docs/`.
+
+The two example GDDs deliberately reuse words such as keys, Type A/Type B, kitchen and curry with
+different facts, so loading several GDDs at once shows whether answers mix up games (they don't).
+
 ## Responsible AI notes
 
 - API keys live in `.env`, which is git-ignored.
 - With Ollama, the GDD and every question stay on your own machine. Useful for unreleased game designs.
-- The example GDD had its cover page (team member names) removed before being added here.
-  Art pages are images, so their content isn't searchable.
+- No team or personal data is in the repo: the real team GDD lives in the git-ignored `docs/private/`.
+- Art pages in PDFs are images, so their content isn't searchable.
 - The assistant is told to say when something isn't in the GDD rather than guess.
