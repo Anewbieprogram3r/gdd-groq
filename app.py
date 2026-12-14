@@ -38,6 +38,8 @@ from lorekeeper.retriever import make_retriever
 from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
 from lorekeeper.uploads import clear_uploads, save_uploads
 from lorekeeper.audit import audit_gdd, fix_for_finding
+from lorekeeper.versions import diff_versions, list_versions, restore_version, save_version
+VERSIONS_DIR = "gdd_versions"
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -263,21 +265,24 @@ def suggest_fix(idea, r):
 
 
 def apply_fix(fix):
-    """Apply to GDD button: write the previewed edit (via apply_edit's safety checks)
-    and rebuild the search index. Undo with: git checkout docs/<file>"""
+    """Apply to GDD button: snapshot the GDD, write the previewed edit (via apply_edit's
+    safety checks), save the result as a new version and rebuild the search index."""
     global chunks, retriever
     if not fix:
         return "Suggest a fix first."
     path = next(Path("docs").rglob(fix["file"]), None)
     if path is None:
         return f"⚠️ Couldn't find {fix['file']} in docs/."
+    if not list_versions(path.name, VERSIONS_DIR):            
+        save_version(path, "Original", VERSIONS_DIR)          
     try:
         message = apply_edit(path, fix["before"], fix["after"], root="docs")
     except ValueError as exc:
         return f"⚠️ {exc}"
+    n = save_version(path, fix["reason"], VERSIONS_DIR)                
     chunks = load_docs("docs")
     retriever = make_retriever(chunks, RETRIEVER)
-    return f"✅ {message} Knowledge base reloaded ({len(chunks)} chunks)."
+    return f"✅ {message} Saved as v{n}. Knowledge base reloaded ({len(chunks)} chunks)."   
 
 def gdd_files():
     """File names in the knowledge base, for the audit dropdown."""
@@ -354,6 +359,35 @@ def download_gdd_docx(skel):
         return gr.File(visible=False)
     return gr.File(value=str(save_docx(skel, EXPORT_DIR / "new_gdd.docx")), visible=True)
 
+# ---------- Review tab: versions ----------
+
+def show_versions(name):
+    """Show versions button: one row per version (Version, Time, Note)."""
+    return [[f"v{v['n']}", v["time"], v["note"]] for v in list_versions(name, VERSIONS_DIR)]
+
+
+def show_diff(name, a, b):
+    """Show changes button: what changed between two versions, as a coloured diff."""
+    try:
+        diff = diff_versions(name, int(a), int(b), VERSIONS_DIR)
+    except ValueError as exc:
+        return f"⚠️ {exc}"
+    return f"```diff\n{diff}\n```" if diff else "No changes between these versions."
+
+
+def restore_gdd(name, n):
+    """Restore button: put an old version back, then rebuild the search index."""
+    global chunks, retriever
+    path = next(Path("docs").rglob(name), None)
+    if path is None:
+        return f"⚠️ Couldn't find {name} in docs/.", []
+    try:
+        message = restore_version(path, int(n), VERSIONS_DIR)
+    except ValueError as exc:
+        return f"⚠️ {exc}", show_versions(name)
+    chunks = load_docs("docs")
+    retriever = make_retriever(chunks, RETRIEVER)
+    return f"✅ {message}", show_versions(name)
 
 # ---------- the UI ----------
 
@@ -425,6 +459,21 @@ with gr.Blocks(title="LoreKeeper") as demo:
         check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
         apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
+        gr.Markdown("---\n## Versions\nEvery applied fix saves a new version. Compare them or restore an old one.")
+        ver_file = gr.Dropdown(choices=gdd_files(), label="GDD", value=(gdd_files() or [None])[0])
+        ver_btn = gr.Button("Show versions")
+        ver_table = gr.Dataframe(headers=["Version", "Time", "Note"], interactive=False, wrap=True)
+        ver_a = gr.Number(label="Compare from version", value=1, precision=0)
+        ver_b = gr.Number(label="to version", value=2, precision=0)
+        diff_btn = gr.Button("Show changes")
+        diff_out = gr.Markdown()
+        restore_no = gr.Number(label="Restore version", value=1, precision=0)
+        restore_btn = gr.Button("Restore this version", variant="stop")
+        restore_out = gr.Markdown()
+
+        ver_btn.click(show_versions, inputs=ver_file, outputs=ver_table)
+        diff_btn.click(show_diff, inputs=[ver_file, ver_a, ver_b], outputs=diff_out)
+        restore_btn.click(restore_gdd, inputs=[ver_file, restore_no], outputs=[restore_out, ver_table])
 
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
