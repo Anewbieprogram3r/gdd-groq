@@ -44,6 +44,7 @@ The project grew out of the author's experience as PM on
 | Need | Feature |
 |---|---|
 | "Is our GDD consistent?" | **Review → Audit the GDD** lists contradictions and gaps between sections, citing both, then previews a fix for the side you say is wrong and applies it safely |
+| "What changed, and can we go back?" | **Review → Versions** saves v1, v2, ... every time a fix is applied, shows what changed (red/green), and restores any version |
 | "What does the GDD say about X?" | **Chat** answers only from the GDD, cites the exact section, and says so when the answer isn't there |
 | "Does my idea fit?" | **Review → Check a new idea** checks it against the lore, reviews it as a lead designer (accept / revise / reject) and can apply a safe fix to the GDD |
 | "We're starting a new game" | **New GDD** turns a one-paragraph pitch into a GDD with standard sections, marking unknowns as TBD |
@@ -74,8 +75,9 @@ The project grew out of the author's experience as PM on
 | 5 | Save answers + JSON / Markdown / Word export of the question log (buttons under the chat) | Done |
 | 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |
 | 7 | Review tab, audit the GDD: contradictions and gaps, cited, with suggested fixes | Done |
-| 8 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
-| 9 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 8 | GDD versions: snapshot on every applied fix, compare, restore (restores are undoable too) | Done |
+| 9 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
+| 10 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Setup instructions
 
@@ -179,14 +181,13 @@ contradictions and gaps, each citing both sections; pick one, choose which side 
   "unclear" on obvious conflicts that the Groq model catches.
 - **Only Markdown and text GDDs can be edited.** Word and PDF files are read and audited, but fixes can't
   be applied to them. Images in PDFs (art pages) aren't read at all.
-- **One user at a time.** Edits write straight to the file, with git as the history; there is no
-  multi-user locking or built-in version list yet.
+- **One user at a time.** Edits write straight to the file. There is no multi-user locking, and versions
+  are kept per file name, so two GDDs with the same name in different folders would share a history.
 - **Groq's free tier is rate-limited** (1000 output tokens per minute), so heavy use hits 429 errors;
   wait a minute or switch to Ollama.
 
 ## Future improvements
 
-- **GDD versions:** save a snapshot every time a fix is applied, with a list to compare and restore v1, v2, ...
 - **Team suggestions:** let teammates submit fixes to a shared inbox that the GDD owner approves,
   so the GDD is edited by the team like a shared doc but every change is still reviewed.
 - **Agent access through MCP:** expose the audit, idea check and New GDD as tools so an AI agent can
@@ -221,6 +222,10 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
      which side is right, and the model writes an exact before → after for the other side. Preview only.
   3. **Apply** (`edits.apply_edit`): plain code, no AI. It is the only code that writes to the GDD,
      and refuses any edit that isn't exact and unambiguous.
+  4. **Version** (`versions.save_version`): the GDD before the first fix is saved as v1 and each applied
+     fix as the next version, in `gdd_versions/` (git-ignored, outside `docs/` so it is never searched).
+     The Versions section compares any two (`difflib`, no AI) and restores any one, saving the current
+     text first so a restore can be undone too.
 - `lorekeeper/skeleton.py` powers the **New GDD** tab: a pitch becomes a GDD with the standard
   sections (anything the pitch doesn't cover is marked TBD), saved into the knowledge base.
 
@@ -285,7 +290,7 @@ clicks Download, so there is one source of truth.
 
 ### Why tests with a fake model?
 All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
-The 151 tests replace it with a fake that returns fixed replies, so they run in about a second,
+The 170 tests replace it with a fake that returns fixed replies, so they run in about a second,
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 

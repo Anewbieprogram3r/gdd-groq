@@ -6,7 +6,8 @@ Tabs:
                  and cite the sections they used. Under the chat: download the saved
                  questions and answers (JSON / Markdown / Word) or clear them.
 - Review:        audit a GDD file for contradictions and gaps, or check a new idea against
-                 the GDD; then preview a fix and apply it (undo with git).
+                 the GDD; then preview a fix and apply it. Every applied fix saves a new
+                 version (v1 = original), which can be compared or restored.
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
                  Clear uploads empties docs/uploads/ (the main GDD in docs/ is kept).
 - New GDD:       pitch a new game; get a GDD draft (TBD where unknown), save it to the
@@ -22,6 +23,7 @@ which is plain Python and covered by the tests in tests/.
 
 import os
 import re
+import html
 import sys
 import tempfile
 from pathlib import Path
@@ -39,7 +41,6 @@ from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_mark
 from lorekeeper.uploads import clear_uploads, save_uploads
 from lorekeeper.audit import audit_gdd, fix_for_finding
 from lorekeeper.versions import diff_versions, list_versions, restore_version, save_version
-VERSIONS_DIR = "gdd_versions"
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -54,6 +55,7 @@ RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
 MAX_TOKENS = int(os.environ.get("MAX_TOKENS", 900))  # Groq free tier: 1000 output tokens/min
 UPLOAD_DIR = "docs/uploads"
+VERSIONS_DIR = "gdd_versions"   # v1, v2, ... of each GDD (git-ignored, outside docs/)
 HISTORY_TURNS = 6    # recent chat messages the model sees
 NOT_FOUND = "I couldn't find this in the design document."
 
@@ -273,16 +275,16 @@ def apply_fix(fix):
     path = next(Path("docs").rglob(fix["file"]), None)
     if path is None:
         return f"⚠️ Couldn't find {fix['file']} in docs/."
-    if not list_versions(path.name, VERSIONS_DIR):            
-        save_version(path, "Original", VERSIONS_DIR)          
+    if not list_versions(path.name, VERSIONS_DIR):          # first edit ever: keep the original as v1
+        save_version(path, "Original", VERSIONS_DIR)
     try:
         message = apply_edit(path, fix["before"], fix["after"], root="docs")
     except ValueError as exc:
         return f"⚠️ {exc}"
-    n = save_version(path, fix["reason"], VERSIONS_DIR)                
+    n = save_version(path, "Fix: " + short(fix["reason"]), VERSIONS_DIR)   # the edited GDD
     chunks = load_docs("docs")
     retriever = make_retriever(chunks, RETRIEVER)
-    return f"✅ {message} Saved as v{n}. Knowledge base reloaded ({len(chunks)} chunks)."   
+    return f"✅ {message} Saved as v{n}. Knowledge base reloaded ({len(chunks)} chunks)."
 
 def gdd_files():
     """File names in the knowledge base, for the audit dropdown."""
@@ -361,26 +363,54 @@ def download_gdd_docx(skel):
 
 # ---------- Review tab: versions ----------
 
+def short(text, limit=80):
+    """Cut a long note to one readable line for the versions table."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
 def show_versions(name):
-    """Show versions button: one row per version (Version, Time, Note)."""
-    return [[f"v{v['n']}", v["time"], v["note"]] for v in list_versions(name, VERSIONS_DIR)]
+    """Show versions button: one row per version (Version, Time, Note), or a hint if there are none."""
+    rows = [[f"v{v['n']}", v["time"].replace("T", " "), v["note"]]
+            for v in list_versions(name, VERSIONS_DIR)] if name else []
+    return rows or [["-", "-", "No versions yet. Apply a fix to save v1 (original) and v2 (fixed)."]]
+
+
+def versions_after_fix(fix):
+    """After Apply: switch the Versions section to the GDD that was just edited and show its versions."""
+    if not fix:
+        return gr.Dropdown(), gr.Dataframe()
+    return gr.Dropdown(value=fix["file"]), show_versions(fix["file"])
+
+
+DIFF_COLOURS = {"+": "#e6ffec", "-": "#ffebe9", "@": "#ddf4ff"}
 
 
 def show_diff(name, a, b):
-    """Show changes button: what changed between two versions, as a coloured diff."""
+    """Show changes button: what changed between two versions, removed lines red, added lines green."""
     try:
         diff = diff_versions(name, int(a), int(b), VERSIONS_DIR)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return f"⚠️ {exc}"
-    return f"```diff\n{diff}\n```" if diff else "No changes between these versions."
+    if not diff:
+        return "No changes between these versions."
+    lines = []
+    for line in diff.splitlines():
+        colour = DIFF_COLOURS.get(line[:1], "transparent")
+        if line.startswith(("+++", "---")):
+            colour = "transparent"
+        lines.append(f'<div style="background:{colour};white-space:pre-wrap">{html.escape(line) or "&nbsp;"}</div>')
+    return '<div style="font-family:monospace;font-size:13px">' + "".join(lines) + "</div>"
 
 
 def restore_gdd(name, n):
     """Restore button: put an old version back, then rebuild the search index."""
     global chunks, retriever
+    if not name or not n:
+        return "Pick a GDD and a version number first.", show_versions(name)
     path = next(Path("docs").rglob(name), None)
     if path is None:
-        return f"⚠️ Couldn't find {name} in docs/.", []
+        return f"⚠️ Couldn't find {name} in docs/.", show_versions(name)
     try:
         message = restore_version(path, int(n), VERSIONS_DIR)
     except ValueError as exc:
@@ -441,7 +471,6 @@ with gr.Blocks(title="LoreKeeper") as demo:
         audit_btn.click(run_audit, inputs=audit_file, outputs=[audit_out, audit_state])
         audit_fix_btn.click(suggest_audit_fix, inputs=[audit_state, finding_no, keep_choice],
                             outputs=[audit_fix_out, audit_fix_state])
-        audit_apply_btn.click(apply_fix, inputs=audit_fix_state, outputs=audit_apply_out)
 
         gr.Markdown("---\n## Check a new idea")
         gr.Markdown("Pitch an idea. LoreKeeper checks it against the GDD for lore clashes, "
@@ -458,7 +487,6 @@ with gr.Blocks(title="LoreKeeper") as demo:
         apply_out = gr.Markdown()
         check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
-        apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out)
         gr.Markdown("---\n## Versions\nEvery applied fix saves a new version. Compare them or restore an old one.")
         ver_file = gr.Dropdown(choices=gdd_files(), label="GDD", value=(gdd_files() or [None])[0])
         ver_btn = gr.Button("Show versions")
@@ -466,7 +494,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
         ver_a = gr.Number(label="Compare from version", value=1, precision=0)
         ver_b = gr.Number(label="to version", value=2, precision=0)
         diff_btn = gr.Button("Show changes")
-        diff_out = gr.Markdown()
+        diff_out = gr.HTML()
         restore_no = gr.Number(label="Restore version", value=1, precision=0)
         restore_btn = gr.Button("Restore this version", variant="stop")
         restore_out = gr.Markdown()
@@ -474,6 +502,11 @@ with gr.Blocks(title="LoreKeeper") as demo:
         ver_btn.click(show_versions, inputs=ver_file, outputs=ver_table)
         diff_btn.click(show_diff, inputs=[ver_file, ver_a, ver_b], outputs=diff_out)
         restore_btn.click(restore_gdd, inputs=[ver_file, restore_no], outputs=[restore_out, ver_table])
+        # After either Apply button, show the new version straight away.
+        audit_apply_btn.click(apply_fix, inputs=audit_fix_state, outputs=audit_apply_out).then(
+            versions_after_fix, inputs=audit_fix_state, outputs=[ver_file, ver_table])
+        apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out).then(
+            versions_after_fix, inputs=fix_state, outputs=[ver_file, ver_table])
 
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")

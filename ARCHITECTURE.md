@@ -16,6 +16,7 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
                  │  idea ─► ideas.check_idea ─► lore + design review   │                          │
                  │            └─► ideas.propose_fix ◄──────────────────┘                          │
                  │                    └─► preview ─► edits.apply_edit (no AI) ─► GDD file         │
+                 │  versions.save_version (v1 original, v2.. each fix) ─► list / diff / restore   │
                  │                                                                                │
    Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
                  │                                                                                │
@@ -52,8 +53,14 @@ function, and the tests pass a fake one).
     (🔴 high / 🟡 low, both sections cited); `suggest_audit_fix(audit, number, keep)` previews a fix
     for one finding, rewriting the side the user did not keep.
   - *Check a new idea:* `run_check()` renders the lore + design review; `suggest_fix()` previews a fix.
-  - `apply_fix()` writes either kind of fix and rebuilds the index. The last audit, review and fix
-    are kept between clicks in `gr.State`.
+  - `apply_fix()` writes either kind of fix and rebuilds the index. Before the first edit of a file
+    it saves the original as v1; after each edit it saves the result as the next version, noted
+    "Fix: <reason>" (`short()` keeps notes to one line). The last audit, review and fix are kept
+    between clicks in `gr.State`.
+  - *Versions:* `show_versions()` fills the table (or a "No versions yet" hint); after either Apply
+    button, `versions_after_fix()` switches the section to the edited GDD and refreshes it.
+    `show_diff()` renders `diff_versions` as HTML, removed lines red and added lines green.
+    `restore_gdd()` restores a version and rebuilds the index. Settings: `VERSIONS_DIR = "gdd_versions"`.
 - **Documents:** `add_documents()` saves uploads and `clear_documents()` (Clear uploads, with a
   warning) empties `docs/uploads/`; both rebuild `chunks` and `retriever` (as globals)
   so new files are searchable without a restart.
@@ -98,6 +105,15 @@ function, and the tests pass a fake one).
   `find_quote` matches the model's "before" against the real text while tolerating
   line-break and `'` vs `’` differences, then hands back the **real** text for `apply_edit`.
 
+### `lorekeeper/versions.py`: v1, v2, ... of each GDD
+- Stored as `gdd_versions/<GDD file name>/v1.md, v2.md, ...` plus `log.json` (`[{n, time, note}]`).
+  The folder is git-ignored and outside `docs/`, so snapshots are never indexed or committed.
+- `save_version(path, note, store)` copies the file's bytes (CRLF kept) and returns the new number.
+  `list_versions` returns the log, oldest first; `read_version` returns one version's text.
+- `restore_version(path, n, store)` looks up v{n} first (a bad number raises `ValueError` and changes
+  nothing), saves the current text as "Before restoring v{n}", then copies v{n} back.
+- `diff_versions(name, a, b, store)` is a unified diff from `difflib` ("" when identical). No AI anywhere.
+
 ### `lorekeeper/edits.py`: the only code that writes to the GDD
 - `apply_edit(path, before, after, root="docs")` replaces one exact piece of text. It refuses
   (raises `ValueError`, file untouched) if the file is outside `docs/`, isn't `.md`/`.txt`, doesn't
@@ -141,6 +157,7 @@ function, and the tests pass a fake one).
 | `test_review.py` | design review rules (reject needs evidence, conflicts can't be accepted) |
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
 | `test_audit.py` | findings validated (bad/out-of-range/duplicate numbers, severity), citations from our chunks, one file only, model errors, fix rewrites the side not kept |
+| `test_versions.py` | numbering per file, snapshots unaffected by later edits, restore undoable, bad version leaves file alone, CRLF and Unicode kept, diffs |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
 | `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |
