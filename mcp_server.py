@@ -23,15 +23,16 @@ from lorekeeper.llm import make_client, make_llm, settings_from_env
 from lorekeeper.retriever import make_retriever
 from lorekeeper.suggestions import SuggestionBox
 from lorekeeper import versions
-import rank_bm25 
+import rank_bm25  # noqa: F401  load numpy at start-up: importing it mid tool-call froze stdio on Windows
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env")
 logging.basicConfig(stream=sys.stderr, level=logging.INFO)
 log = logging.getLogger("lorekeeper-mcp")
 
-DOCS_DIR = "docs"
-VERSIONS_DIR = "gdd_versions"
-SUGGESTIONS_DB = "suggestions.db"
+HERE = Path(__file__).resolve().parent          # the repo folder, whatever folder the client starts us in
+DOCS_DIR = str(HERE / "docs")
+VERSIONS_DIR = str(HERE / "gdd_versions")      # same store and inbox as the app
+SUGGESTIONS_DB = str(HERE / "suggestions.db")
 
 mcp = FastMCP("lorekeeper")
 _llm = None
@@ -68,7 +69,7 @@ def list_gdds() -> dict:
 def search_gdd(query: str, k: int = 5) -> dict:
     """Search all GDDs for a question or keywords; returns the best sections with citations."""
     if not query.strip():
-        return fail("Give me search query.")
+        return fail("Give a search query.")
     k = max(1, min(int(k), 10))
     hits = make_retriever(knowledge_base()).search(query, k)
     return {"results": [{"citation": c.citation, "text": c.text} for c, hit in hits]}
@@ -102,11 +103,6 @@ def audit_gdd(gdd: str) -> dict:
 @mcp.tool()
 def suggest_fix(finding: dict, keep: str) -> dict:
     """Preview a fix for one audit finding. keep="a" means side A is right (rewrite B), "b" the reverse. Changes nothing."""
-    # TODO 1: keep not "a"/"b" -> fail('keep must be "a" or "b".')
-    # TODO 2: finding must have a_says, a_source, b_says, b_source
-    #         else fail("Pass a finding exactly as audit_gdd returned it.")
-    # TODO 3: r = fix_for_finding(finding, keep, knowledge_base(), get_llm())  (same try/except as audit)
-    # TODO 4: r["error"] -> fail; else return only file, before, after, reason
     if keep not in ("a", "b"):
         return fail('keep must be "a" or "b".')
     needed = ["a_says", "a_source", "b_says", "b_source"]
@@ -124,9 +120,6 @@ def suggest_fix(finding: dict, keep: str) -> dict:
 @mcp.tool()
 def check_idea(idea: str) -> dict:
     """Check a new design idea against the GDD: lore conflicts (cited) plus a design review."""
-    # TODO 1: blank idea -> fail("Describe the idea.")
-    # TODO 2: r = run_check(idea, make_retriever(knowledge_base()), get_llm())  (same try/except)
-    # TODO 3: r["error"] -> fail; else return r without its "error" key
     if not idea.strip():
         return fail("Describe the idea")
     try:
@@ -173,8 +166,6 @@ def submit_suggestion(fix: dict, author: str = "LoreKeeper agent") -> dict:
 @mcp.tool()
 def list_suggestions() -> dict:
     """List suggestions still waiting for the owner, oldest first."""
-    # TODO: return {"pending": [...]} with, for each s in inbox().pending(), only the keys
-    #       id, author, file, before, after, reason
     keep = ("id", "author", "file", "before", "after", "reason")
     return {"pending": [{k: s[k] for k in keep} for s in inbox().pending()]}
 

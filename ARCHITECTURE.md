@@ -81,12 +81,17 @@ function, and the tests pass a fake one).
 - `make_client(provider, api_key, model)` returns `(client, model)`; raises `ValueError` for an unknown
   provider or a missing Groq key. `make_llm(client, model, max_tokens)` returns `llm(messages) -> str`.
 
-### `mcp_server.py`: LoreKeeper tools for an AI agent (in progress)
+### `mcp_server.py`: LoreKeeper tools for an AI agent
 - FastMCP over stdio. Tools: `list_gdds`, `search_gdd`, `audit_gdd`, `suggest_fix`, `check_idea`,
   `list_versions`, `diff_versions`, `submit_suggestion`, `list_suggestions`; resource `gdd://{name}`.
 - Least privilege: nothing can apply, approve or restore. The agent's only write is `submit_suggestion`,
   which lands in the same inbox as teammates' fixes. Every tool returns `{"error": True, "message"}`
   instead of raising.
+- Settings like the app (`.env`, `--provider`); the model is built lazily by `get_llm()`, so a bad key
+  only fails the tools that need the model. The knowledge base is reloaded on every call
+  (`knowledge_base()`), so fixes applied in the app are seen at once.
+- `rank_bm25` (and so numpy) is imported at start-up: importing it during the first tool call froze the
+  stdio pipe on Windows. Logs go to stderr because stdout carries the MCP messages.
 
 ### `lorekeeper/ingest.py`: files to chunks
 - `Chunk(text, source, location)` with `.citation`, e.g. `gdd.md (Levels > Nancie)`.

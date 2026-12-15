@@ -50,6 +50,8 @@ The project grew out of the author's experience as PM on
 | "We're starting a new game" | **New GDD** turns a one-paragraph pitch into a GDD with standard sections, marking unknowns as TBD |
 | "Our docs are in Word / PDF" | **Documents** loads .md, .txt, .pdf and .docx, searchable right away |
 | "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
+| "Teammates want to fix things too" | **Suggestions**: anyone with the share link sends a fix; the owner approves (new version) or rejects |
+| "Let an AI agent review our GDD" | **MCP server** (`mcp_server.py`) gives agents such as Claude Desktop the audit, idea check and search as tools; agents can only *suggest* |
 
 ## Technology stack
 
@@ -60,6 +62,7 @@ The project grew out of the author's experience as PM on
 | UI | Gradio 6 |
 | Search (RAG) | `rank_bm25` keyword search; optional `sentence-transformers` embeddings |
 | Files | `pypdf` (PDF), `python-docx` (Word read and write) |
+| Agent tools | `mcp` (FastMCP, stdio transport), tested with MCP Inspector |
 | Storage | SQLite (built into Python) for the question log and the suggestion inbox |
 | Config | `python-dotenv` (`.env`, see `.env.example`) |
 | Tests | `pytest`, with a fake model so no API key is needed |
@@ -77,7 +80,7 @@ The project grew out of the author's experience as PM on
 | 7 | Review tab, audit the GDD: contradictions and gaps, cited, with suggested fixes | Done |
 | 8 | GDD versions: snapshot on every applied fix, compare, restore (restores are undoable too) | Done |
 | 9 | Team suggestion inbox: teammates send fixes, the GDD owner approves (new version) or rejects | Done |
-| 10 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
+| 10 | MCP server: audit, idea check, search, versions and suggestions as tools for an AI agent | Done |
 | 11 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Setup instructions
@@ -131,6 +134,8 @@ a **cloud model on Groq** (faster and smarter, needs a free API key). One settin
 | `GROQ_API_KEY not found` | Add the key to `.env`, or switch to `PROVIDER=ollama`. |
 | `Unknown PROVIDER` | `PROVIDER` must be `ollama` or `groq`. |
 | Answers don't cite sources | Small local models follow instructions less reliably. Try `qwen2.5:7b` or Groq. |
+| MCP Inspector: a tool times out on Windows | Make sure `mcp_server.py` imports `rank_bm25` at the top (it does); importing numpy in the middle of a tool call froze the stdio pipe. |
+| MCP Inspector: "Connection error" from audit/idea tools | Ollama isn't running; start Inspector with `--provider groq`. |
 | An applied GDD edit was wrong | `git checkout docs/<file>` restores it, then restart the app. |
 
 ### Run the tests
@@ -162,23 +167,40 @@ the facts and citations are what matter.
 
 This reply is forced by code, not left to the model, so LoreKeeper never invents design as canon.
 
-**3. Check a new idea (Review tab)**
+**3. Check a new idea (Review tab)** (real Groq output, trimmed)
 
-> **Input:** The Lamp Room should only need 2 keys.
+> **Input:** The Lamp Room should only need 2 keys
 >
-> **Output:** ❌ Conflicts with the GDD. *Idea says:* the Lamp Room needs 2 keys. *GDD says:* the Lamp Room
-> requires 3 keys (Lantern_Tide_GDD.md, Mechanics > The Lamp Room). Design review: **revise**.
-> "Suggest fix" then previews *Before:* "requires 3 keys" → *After:* "requires 2 keys", and
-> "Apply to GDD" writes it (undo with `git checkout docs/Lantern_Tide_GDD.md`).
+> **Output:** ❌ **Conflicts.** *Idea says:* the Lamp Room should only need 2 keys. *GDD says:* "The Lamp
+> Room at the top of the lighthouse requires 3 keys" (Lantern_Tide_GDD.md, Mechanics > The Lamp Room).
+> **Design review: revise.** "A balance tweak that alters progression pacing but does not break core
+> pillars." *Revised idea:* "The Lamp Room requires 2 keys: Key #1 from the Fishmonger's cellar (Level 02)
+> and Key #2 from the Tide Pools puzzle (Level 04). The Storm Warden key is removed or repurposed as a
+> non-essential reward." **Suggest fix** then previews the exact before → after, and **Apply** writes it
+> and saves a new version.
 
-**4. Audit the GDD (Review tab):** pick a GDD and click **Audit GDD**. You get a numbered list of
-contradictions and gaps, each citing both sections; pick one, choose which side is right, and preview the fix.
+**4. Audit the GDD (Review tab)** (real Groq output, trimmed)
+
+> **Input:** GDD `Lantern_Tide_GDD.md`, click **Audit GDD**
+>
+> **Output:** 🔴 high: *A:* "Type B crystals only react to coloured light from a prism." (Mechanics > Type A
+> and Type B Crystals) *B:* "Tutorial. Teaches mirrors only." (Levels > Level 01 Harbour). "The tutorial
+> never introduces prisms, so the player meets a required mechanic without instruction."
+
+Pick the finding, say which side is right, and **Suggest fix** previews a rewrite of the other side.
 
 **5. Send a fix as a teammate, approve it as the owner (Review → Suggestions tabs):** type your name
 (e.g. *John*), preview a fix and click **Send as suggestion instead** → *"📨 Sent as suggestion #1"*.
 In **Suggestions**, the owner enters 1 and clicks **Approve and apply** → *"Approved suggestion #1.
 Saved as v4"*. If Mary suggested a different fix to the same sentence, approving hers afterwards shows
 *failed: Expected the text once in Lantern_Tide_GDD.md, found it 0 times*, and the GDD is untouched.
+
+**6. An AI agent reviews the GDD over MCP:** in MCP Inspector (or Claude Desktop), the agent calls
+`audit_gdd("Lantern_Tide_GDD.md")` → the prism finding above; `suggest_fix(finding, "a")` → *Before:*
+"Tutorial. Teaches mirrors only." *After:* "Tutorial. Teaches that Type B crystals only react to coloured
+light from a prism."; `submit_suggestion(fix, "Inspector")` → `{"suggestion_id": 4, "status":
+"pending_approval"}`. The fix waits in the Suggestions tab. In testing, the owner rejected it, because
+the rewrite dropped mirrors from the tutorial: the reason a person approves every change.
 
 ## Known limitations
 
@@ -202,8 +224,49 @@ Saved as v4"*. If Mary suggested a different fix to the same sentence, approving
 
 - **Accounts and roles:** logins so only the GDD owner can approve, and teammates see their own
   suggestions' status.
-- **Agent access through MCP:** expose the audit, idea check and New GDD as tools so an AI agent can
-  run a full audit-fix-re-audit loop, with a person approving each edit.
+- **An agent loop:** a small controller that audits every GDD, suggests a fix per finding and re-audits,
+  with a round limit, so the owner gets one batch of suggestions to review.
+
+## Use LoreKeeper from an AI agent (MCP)
+
+`mcp_server.py` is an MCP server (FastMCP, stdio). Any MCP client, such as Claude Desktop, Cursor or
+MCP Inspector, can use LoreKeeper's features as tools:
+
+| Tool | What it does | Changes anything? |
+|---|---|---|
+| `list_gdds` | file names in the knowledge base | No |
+| `search_gdd(query, k)` | best sections, with citations | No |
+| `audit_gdd(gdd)` | contradictions and gaps inside one GDD | No |
+| `suggest_fix(finding, keep)` | before → after for one audit finding | No (preview) |
+| `check_idea(idea)` | lore conflicts + design review | No |
+| `list_versions(gdd)`, `diff_versions(gdd, a, b)` | version history and diffs | No |
+| `submit_suggestion(fix, author)` | puts a fix in the owner's Suggestions inbox | Only the inbox |
+| `list_suggestions()` | fixes waiting for the owner | No |
+| resource `gdd://{name}` | the full text of one GDD | No |
+
+**Least privilege:** there is no tool to apply, approve, restore or delete. An agent can read everything
+but can only *suggest*; the GDD owner approves in the app. Every tool returns
+`{"error": true, "message": "..."}` instead of crashing, and logs go to stderr (stdout carries MCP).
+
+**Try it in MCP Inspector** (needs Node.js):
+```bash
+npx @modelcontextprotocol/inspector python mcp_server.py --provider groq
+```
+Connect, then **Tools → List Tools**. (`mcp dev mcp_server.py` also works if you have `uv`.)
+
+**Use it from Claude Desktop:** add this to `claude_desktop_config.json` (Settings → Developer → Edit
+Config), with your own path, then restart Claude Desktop. The server finds `docs/`, `.env` and the
+inbox next to `mcp_server.py`, so it works whatever folder the client starts it in:
+```json
+{
+  "mcpServers": {
+    "lorekeeper": {
+      "command": "python",
+      "args": ["C:/path/to/gdd-groq/mcp_server.py", "--provider", "groq"]
+    }
+  }
+}
+```
 
 ## How it works
 
@@ -307,7 +370,7 @@ clicks Download, so there is one source of truth.
 
 ### Why tests with a fake model?
 All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
-The 190 tests replace it with a fake that returns fixed replies, so they run in about a second,
+The 220 tests replace it with a fake that returns fixed replies, so they run in about a second,
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 
