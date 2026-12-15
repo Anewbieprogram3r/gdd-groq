@@ -41,6 +41,7 @@ from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_mark
 from lorekeeper.uploads import clear_uploads, save_uploads
 from lorekeeper.audit import audit_gdd, fix_for_finding
 from lorekeeper.versions import diff_versions, list_versions, restore_version, save_version
+from lorekeeper.suggestions import SuggestionBox
 
 # ---------- settings (from .env, with defaults) ----------
 
@@ -70,6 +71,7 @@ Answer using ONLY the numbered GDD excerpts provided with each question.
   Then stop. Do not add general knowledge, guesses or suggestions.
 - Be concise. Use short paragraphs or bullet points."""
 
+suggestion_box = SuggestionBox("suggestions.db", "docs", VERSIONS_DIR)   # git-ignored by *.db
 
 # ---------- model client and knowledge base (built once at start-up) ----------
 
@@ -419,6 +421,41 @@ def restore_gdd(name, n):
     retriever = make_retriever(chunks, RETRIEVER)
     return f"✅ {message}", show_versions(name)
 
+# ---------- Suggestions tab ----------
+
+def send_suggestion(fix, author):
+    """Send as suggestion button: queue the previewed fix for the GDD owner instead of applying it."""
+    if not fix:
+        return "Suggest a fix first."
+    sid = suggestion_box.submit(fix, author or "")
+    return f"📨 Sent as suggestion #{sid}. The GDD owner can approve it in the Suggestions tab."
+
+
+def suggestion_tables():
+    """Rows for the pending list and the history list."""
+    pending = [[s["id"], s["time"].replace("T", " "), s["author"], s["file"], s["before"], s["after"], s["reason"]]
+               for s in suggestion_box.pending()]
+    history = [[s["id"], s["author"], s["file"], s["status"], s["note"] or "-", f"v{s['version']}" if s["version"] else "-"]
+               for s in suggestion_box.history()]
+    return pending, history
+
+
+def decide_suggestion(sid, approve, reason=""):
+    """Approve or Reject button: apply (or turn down) suggestion #sid, then refresh both lists."""
+    global chunks, retriever
+    if not sid:
+        return "Pick a suggestion number first.", *suggestion_tables()
+    try:
+        if approve:
+            message = "✅ " + suggestion_box.approve(int(sid))
+            chunks = load_docs("docs")
+            retriever = make_retriever(chunks, RETRIEVER)
+        else:
+            message = "🚫 " + suggestion_box.reject(int(sid), reason or "")
+    except ValueError as exc:
+        message = f"⚠️ {exc}"
+    return message, *suggestion_tables()
+
 # ---------- the UI ----------
 
 with gr.Blocks(title="LoreKeeper") as demo:
@@ -453,6 +490,7 @@ with gr.Blocks(title="LoreKeeper") as demo:
         clear_btn.click(clear_history, outputs=clear_status)
 
     with gr.Tab("Review"):
+        author_box = gr.Textbox(label="Your name (shown on suggestions you send)")
         gr.Markdown("## Audit the GDD\nFind places where the GDD contradicts itself, then fix them safely.")
         audit_file = gr.Dropdown(choices=gdd_files(), label="GDD to audit",
                                  value=(gdd_files() or [None])[0])
@@ -466,11 +504,13 @@ with gr.Blocks(title="LoreKeeper") as demo:
         audit_fix_out = gr.Markdown()
         audit_fix_state = gr.State()
         audit_apply_btn = gr.Button("Apply to GDD", variant="stop")
+        audit_send_btn = gr.Button("Send as suggestion instead")
         audit_apply_out = gr.Markdown()
 
         audit_btn.click(run_audit, inputs=audit_file, outputs=[audit_out, audit_state])
         audit_fix_btn.click(suggest_audit_fix, inputs=[audit_state, finding_no, keep_choice],
                             outputs=[audit_fix_out, audit_fix_state])
+        audit_send_btn.click(send_suggestion, inputs=[audit_fix_state, author_box], outputs=audit_apply_out)
 
         gr.Markdown("---\n## Check a new idea")
         gr.Markdown("Pitch an idea. LoreKeeper checks it against the GDD for lore clashes, "
@@ -485,6 +525,8 @@ with gr.Blocks(title="LoreKeeper") as demo:
         fix_out = gr.Markdown()
         apply_btn = gr.Button("Apply idea fix to GDD", variant="stop")
         apply_out = gr.Markdown()
+        idea_send_btn = gr.Button("Send idea fix as suggestion")
+        idea_send_btn.click(send_suggestion, inputs=[fix_state, author_box], outputs=apply_out)
         check_btn.click(run_check, inputs=idea_box, outputs=[check_out, check_state])
         fix_btn.click(suggest_fix, inputs=[idea_box, check_state], outputs=[fix_out, fix_state])
         gr.Markdown("---\n## Versions\nEvery applied fix saves a new version. Compare them or restore an old one.")
@@ -507,6 +549,27 @@ with gr.Blocks(title="LoreKeeper") as demo:
             versions_after_fix, inputs=audit_fix_state, outputs=[ver_file, ver_table])
         apply_btn.click(apply_fix, inputs=fix_state, outputs=apply_out).then(
             versions_after_fix, inputs=fix_state, outputs=[ver_file, ver_table])
+
+    with gr.Tab("Suggestions"):
+        gr.Markdown("Fixes your team (or an AI agent) sent instead of applying. Approving applies the fix safely "
+                    "and saves a new version. If the GDD changed since, approval fails instead of overwriting.")
+        refresh_sug = gr.Button("Refresh")
+        pending_df = gr.Dataframe(headers=["#", "Time", "From", "GDD", "Before", "After", "Why"],
+                                  interactive=False, wrap=True)
+        sug_no = gr.Number(label="Suggestion #", precision=0)
+        approve_btn = gr.Button("Approve and apply", variant="stop")
+        reject_reason = gr.Textbox(label="Reason for rejecting (optional)")
+        reject_btn = gr.Button("Reject")
+        sug_status = gr.Markdown()
+        gr.Markdown("### History")
+        history_sug = gr.Dataframe(headers=["#", "From", "GDD", "Status", "Note", "Version"],
+                                   interactive=False, wrap=True)
+
+        refresh_sug.click(suggestion_tables, outputs=[pending_df, history_sug])
+        approve_btn.click(lambda n: decide_suggestion(n, True), inputs=sug_no,
+                          outputs=[sug_status, pending_df, history_sug])
+        reject_btn.click(lambda n, r: decide_suggestion(n, False, r), inputs=[sug_no, reject_reason],
+                         outputs=[sug_status, pending_df, history_sug])
 
     with gr.Tab("Documents"):
         gr.Markdown("Upload extra GDD files (.pdf, .md, .txt, .docx). They're added to the knowledge base right away.")
