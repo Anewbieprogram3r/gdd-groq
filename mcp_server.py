@@ -23,6 +23,7 @@ from lorekeeper.llm import make_client, make_llm, settings_from_env
 from lorekeeper.retriever import make_retriever
 from lorekeeper.suggestions import SuggestionBox
 from lorekeeper import versions
+import rank_bm25 
 
 load_dotenv()
 logging.basicConfig(stream=sys.stderr, level=logging.INFO)
@@ -60,41 +61,42 @@ def knowledge_base():
 @mcp.tool()
 def list_gdds() -> dict:
     """List the GDD files LoreKeeper knows about. Call this first to get exact file names."""
-    # TODO: every chunk has .source (its file name). Return {"gdds": sorted list, no duplicates}.
-    #       Hint: app.py's gdd_files() does the same with a set.
-    raise NotImplementedError
+    return {"gdds": sorted ({c.source for c in knowledge_base()})}
 
 
 @mcp.tool()
 def search_gdd(query: str, k: int = 5) -> dict:
     """Search all GDDs for a question or keywords; returns the best sections with citations."""
-    # TODO 1: blank query (after .strip()) -> return fail("Give a search query.")
-    # TODO 2: keep k between 1 and 10:  k = max(1, min(int(k), 10))
-    # TODO 3: hits = make_retriever(knowledge_base()).search(query, k)   -> list of (chunk, score)
-    # TODO 4: return {"results": [{"citation": c.citation, "text": c.text} for each hit]}
-    raise NotImplementedError
+    if not query.strip():
+        return fail("Give me search query.")
+    k = max(1, min(int(k), 10))
+    hits = make_retriever(knowledge_base()).search(query, k)
+    return {"results": [{"citation": c.citation, "text": c.text} for c, hit in hits]}
 
 
 @mcp.resource("gdd://{name}")
 def read_gdd(name: str) -> str:
     """The full text of one GDD file in docs/ (Markdown or text)."""
-    # TODO: look for a FILE called exactly `name` anywhere under DOCS_DIR (Path(DOCS_DIR).rglob("*"),
-    #       compare path.name == name, so "../secret.md" can never match).
-    #       Found -> return its text (read_text(encoding="utf-8", errors="replace")).
-    #       Not found -> return f"GDD '{name}' not found. Use list_gdds for the exact names."
-    raise NotImplementedError
+    root = Path(DOCS_DIR).resolve()
+    for path in root.rglob("*"):
+        if path.is_file() and path.name == name:
+            return path.read_text(encoding="utf-8", errors="replace")
+    return f"GDD '{name}' not found. Use list_gdds for the exact names."
 
 
 @mcp.tool()
 def audit_gdd(gdd: str) -> dict:
     """Audit one GDD for contradictions and gaps between its own sections. Read-only."""
-    # TODO 1: chunks = knowledge_base(); if gdd isn't one of the chunks' sources
-    #         -> fail(f"No GDD named '{gdd}'. Use list_gdds.")   (don't call the model)
-    # TODO 2: try: r = run_audit(chunks, get_llm(), gdd)
-    #         except ValueError as exc: return fail(exc)        (bad PROVIDER / missing key)
-    # TODO 3: r["error"] set -> fail(r["error"])
-    # TODO 4: return {"summary": r["summary"], "findings": r["findings"]}
-    raise NotImplementedError
+    chunks = knowledge_base()
+    if gdd not in {c.source for c in chunks}:
+        return fail(f"No GDD named '{gdd}'. Use list_gdds.")
+    try:
+        r = run_audit(chunks, get_llm(), gdd)
+    except ValueError as exc:                 # bad PROVIDER or missing GROQ_API_KEY
+        return fail(exc)
+    if r["error"]:
+        return fail(r["error"])
+    return {"summary": r["summary"], "findings": r["findings"]}
 
 
 @mcp.tool()
@@ -105,7 +107,18 @@ def suggest_fix(finding: dict, keep: str) -> dict:
     #         else fail("Pass a finding exactly as audit_gdd returned it.")
     # TODO 3: r = fix_for_finding(finding, keep, knowledge_base(), get_llm())  (same try/except as audit)
     # TODO 4: r["error"] -> fail; else return only file, before, after, reason
-    raise NotImplementedError
+    if keep not in ("a", "b"):
+        return fail('keep must be "a" or "b".')
+    needed = ["a_says", "a_source", "b_says", "b_source"]
+    if not all(key in finding for key in needed):
+        return fail("Pass a finding exactly as audit_gdd returned it.")
+    try:
+        r = fix_for_finding(finding, keep, knowledge_base(), get_llm())
+    except ValueError as exc:
+        return fail(exc)
+    if r["error"]:
+        return fail(r["error"])
+    return {k: r[k] for k in ("file", "before", "after", "reason")}
 
 
 @mcp.tool()
@@ -114,22 +127,31 @@ def check_idea(idea: str) -> dict:
     # TODO 1: blank idea -> fail("Describe the idea.")
     # TODO 2: r = run_check(idea, make_retriever(knowledge_base()), get_llm())  (same try/except)
     # TODO 3: r["error"] -> fail; else return r without its "error" key
-    raise NotImplementedError
+    if not idea.strip():
+        return fail("Describe the idea")
+    try:
+        r = run_check(idea, make_retriever(knowledge_base()), get_llm())
+    except ValueError as exc:
+        return fail(exc)
+    if r["error"]:
+        return fail(r["error"])
+    return {k: v for k, v in r.items() if k != "error"}
 
 
 @mcp.tool()
 def list_versions(gdd: str) -> dict:
     """List the saved versions (v1 = original) of one GDD, oldest first."""
-    # TODO: return {"versions": versions.list_versions(gdd, VERSIONS_DIR)}
-    raise NotImplementedError
+    return {"versions": versions.list_versions(gdd, VERSIONS_DIR)}
+    
 
 
 @mcp.tool()
 def diff_versions(gdd: str, a: int, b: int) -> dict:
     """Show what changed between version a and version b of one GDD (unified diff)."""
-    # TODO: return {"diff": versions.diff_versions(gdd, int(a), int(b), VERSIONS_DIR)}
-    #       but catch ValueError and FileNotFoundError -> fail(exc)   (e.g. no v9)
-    raise NotImplementedError
+    try:
+        return {"diff": versions.diff_versions(gdd, int(a), int(b), VERSIONS_DIR)}
+    except (ValueError, FileNotFoundError) as exc:
+        return fail(exc)
 
 
 def inbox():
@@ -140,10 +162,12 @@ def inbox():
 @mcp.tool()
 def submit_suggestion(fix: dict, author: str = "LoreKeeper agent") -> dict:
     """Send a fix (from suggest_fix) to the GDD owner's inbox. It is NOT applied until a person approves it."""
-    # TODO 1: sid = inbox().submit(fix, author); ValueError (blank before/after) -> fail(exc)
-    # TODO 2: return {"suggestion_id": sid, "status": "pending_approval",
-    #                 "message": f"Suggestion #{sid} is waiting for the GDD owner in the Suggestions tab."}
-    raise NotImplementedError
+    try:
+        sid = inbox().submit(fix, author)
+    except ValueError as exc:
+        return fail(exc)
+    return {"suggestion_id": sid, "status": "pending_approval",
+            "message": f"Suggestion #{sid} is waiting for the GDD owner in the Suggestions tab."}
 
 
 @mcp.tool()
@@ -151,7 +175,8 @@ def list_suggestions() -> dict:
     """List suggestions still waiting for the owner, oldest first."""
     # TODO: return {"pending": [...]} with, for each s in inbox().pending(), only the keys
     #       id, author, file, before, after, reason
-    raise NotImplementedError
+    keep = ("id", "author", "file", "before", "after", "reason")
+    return {"pending": [{k: s[k] for k in keep} for s in inbox().pending()]}
 
 
 if __name__ == "__main__":
