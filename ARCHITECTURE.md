@@ -17,6 +17,9 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
                  │            └─► ideas.propose_fix ◄──────────────────┘                          │
                  │                    └─► preview ─► edits.apply_edit (no AI) ─► GDD file         │
                  │  versions.save_version (v1 original, v2.. each fix) ─► list / diff / restore   │
+                 │  or preview ─► suggestions.submit (name) ─► inbox (suggestions.db)             │
+                 │                                                                                │
+   Suggestions   │  inbox ─► approve: apply_edit + save_version (stale text fails) | reject       │
                  │                                                                                │
    Documents tab │  files ─► uploads.save_uploads ─► docs/uploads/ ─► ingest.load_docs ─► rebuild │
                  │                                                                                │
@@ -61,6 +64,10 @@ function, and the tests pass a fake one).
     button, `versions_after_fix()` switches the section to the edited GDD and refreshes it.
     `show_diff()` renders `diff_versions` as HTML, removed lines red and added lines green.
     `restore_gdd()` restores a version and rebuilds the index. Settings: `VERSIONS_DIR = "gdd_versions"`.
+- **Suggestions:** a name box at the top of Review; the "Send as suggestion" buttons under each fix
+  call `send_suggestion(fix, author)` instead of applying. The Suggestions tab shows pending fixes and
+  history (`suggestion_tables()`); `decide_suggestion(sid, approve, reason)` approves or rejects one
+  and rebuilds the index. `python app.py --share` gives teammates a temporary public link.
 - **Documents:** `add_documents()` saves uploads and `clear_documents()` (Clear uploads, with a
   warning) empties `docs/uploads/`; both rebuild `chunks` and `retriever` (as globals)
   so new files are searchable without a restart.
@@ -114,6 +121,18 @@ function, and the tests pass a fake one).
   nothing), saves the current text as "Before restoring v{n}", then copies v{n} back.
 - `diff_versions(name, a, b, store)` is a unified diff from `difflib` ("" when identical). No AI anywhere.
 
+### `lorekeeper/suggestions.py`: the team inbox
+- `SuggestionBox(path, docs_root, versions_dir)` is a SQLite table (`suggestions.db`, git-ignored) of
+  suggested fixes: time, author, file, before, after, reason, status (`pending`, `approved`,
+  `rejected`, `failed`), note and the version an approval created.
+- `submit(fix, author)` checks the fix has a file, before and after (blank name → "anonymous").
+  `pending()` lists oldest first; `history()` lists decided ones, newest first.
+- `approve(sid)` saves v1 if the file has no versions yet, applies the fix with `apply_edit`, then saves a
+  version "Suggestion #n by name: reason". If the before-text is no longer in the GDD (someone else's
+  fix changed it), `apply_edit` refuses, the suggestion is marked `failed` with the reason, and the
+  file is untouched: a merge conflict that fails safely. `reject(sid, reason)` only records the decision.
+- An AI agent (via MCP) is meant to use only `submit`, so a person always approves GDD changes.
+
 ### `lorekeeper/edits.py`: the only code that writes to the GDD
 - `apply_edit(path, before, after, root="docs")` replaces one exact piece of text. It refuses
   (raises `ValueError`, file untouched) if the file is outside `docs/`, isn't `.md`/`.txt`, doesn't
@@ -158,6 +177,7 @@ function, and the tests pass a fake one).
 | `test_fixes.py` | suggested fixes must quote the GDD; real-model quirks (blank lines, curly quotes) |
 | `test_audit.py` | findings validated (bad/out-of-range/duplicate numbers, severity), citations from our chunks, one file only, model errors, fix rewrites the side not kept |
 | `test_versions.py` | numbering per file, snapshots unaffected by later edits, restore undoable, bad version leaves file alone, CRLF and Unicode kept, diffs |
+| `test_suggestions.py` | submit validation, pending/history order, inbox survives a restart, approve applies + saves versions, reject, stale text or missing GDD fails safely, double decisions refused |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
 | `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |

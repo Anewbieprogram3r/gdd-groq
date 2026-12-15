@@ -7,7 +7,11 @@ Tabs:
                  questions and answers (JSON / Markdown / Word) or clear them.
 - Review:        audit a GDD file for contradictions and gaps, or check a new idea against
                  the GDD; then preview a fix and apply it. Every applied fix saves a new
-                 version (v1 = original), which can be compared or restored.
+                 version (v1 = original), which can be compared or restored. With a name
+                 typed in, a fix can be sent as a suggestion instead of applied.
+- Suggestions:   the GDD owner's inbox of fixes sent by teammates. Approve applies the fix and
+                 saves a version; if the GDD changed since, approval fails safely (like a
+                 merge conflict). Reject keeps a reason. History lists every decision.
 - Documents:     upload more GDD files (.pdf, .md, .txt, .docx); they're searchable right away.
                  Clear uploads empties docs/uploads/ (the main GDD in docs/ is kept).
 - New GDD:       pitch a new game; get a GDD draft (TBD where unknown), save it to the
@@ -16,6 +20,7 @@ Tabs:
 
 Run:  python app.py                    (provider from .env, default Ollama)
       python app.py --provider groq    (or --provider ollama)
+      python app.py --share            (public Gradio link so teammates can send suggestions)
 
 This file is the UI and the glue. The real logic lives in the lorekeeper/ package,
 which is plain Python and covered by the tests in tests/.
@@ -619,4 +624,4 @@ with gr.Blocks(title="LoreKeeper") as demo:
 
 
 if __name__ == "__main__":
-    demo.launch()
+    demo.launch(share="--share" in sys.argv)   # --share: temporary public link for teammates

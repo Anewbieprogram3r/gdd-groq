@@ -60,7 +60,7 @@ The project grew out of the author's experience as PM on
 | UI | Gradio 6 |
 | Search (RAG) | `rank_bm25` keyword search; optional `sentence-transformers` embeddings |
 | Files | `pypdf` (PDF), `python-docx` (Word read and write) |
-| Storage | SQLite (built into Python) for the question log |
+| Storage | SQLite (built into Python) for the question log and the suggestion inbox |
 | Config | `python-dotenv` (`.env`, see `.env.example`) |
 | Tests | `pytest`, with a fake model so no API key is needed |
 
@@ -76,8 +76,9 @@ The project grew out of the author's experience as PM on
 | 6 | New GDD: pitch → GDD skeleton (TBD where unknown), save as Markdown or Word | Done |
 | 7 | Review tab, audit the GDD: contradictions and gaps, cited, with suggested fixes | Done |
 | 8 | GDD versions: snapshot on every applied fix, compare, restore (restores are undoable too) | Done |
-| 9 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
-| 10 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 9 | Team suggestion inbox: teammates send fixes, the GDD owner approves (new version) or rejects | Done |
+| 10 | LoreKeeper tools (audit, idea check, new GDD) exposed via MCP for an agent | Planned |
+| 11 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Setup instructions
 
@@ -112,6 +113,8 @@ a **cloud model on Groq** (faster and smarter, needs a free API key). One settin
    The first line printed shows the provider and model, e.g.
    `Using ollama (qwen2.5:3b). Loaded 40 chunks from docs/ using bm25 retrieval`.
 6. **Open** the local URL Gradio prints (usually http://127.0.0.1:7860).
+7. *(Optional, for a team)* run `python app.py --share` to get a temporary public link that teammates
+   can open to send suggestions to your inbox.
 
 | Setting | Ollama default | Groq default |
 |---|---|---|
@@ -171,6 +174,12 @@ This reply is forced by code, not left to the model, so LoreKeeper never invents
 **4. Audit the GDD (Review tab):** pick a GDD and click **Audit GDD**. You get a numbered list of
 contradictions and gaps, each citing both sections; pick one, choose which side is right, and preview the fix.
 
+**5. Send a fix as a teammate, approve it as the owner (Review → Suggestions tabs):** type your name
+(e.g. *John*), preview a fix and click **Send as suggestion instead** → *"📨 Sent as suggestion #1"*.
+In **Suggestions**, the owner enters 1 and clicks **Approve and apply** → *"Approved suggestion #1.
+Saved as v4"*. If Mary suggested a different fix to the same sentence, approving hers afterwards shows
+*failed: Expected the text once in Lantern_Tide_GDD.md, found it 0 times*, and the GDD is untouched.
+
 ## Known limitations
 
 - **The audit misses some problems and raises some false alarms.** On the author's team GDD it found a
@@ -181,15 +190,18 @@ contradictions and gaps, each citing both sections; pick one, choose which side 
   "unclear" on obvious conflicts that the Groq model catches.
 - **Only Markdown and text GDDs can be edited.** Word and PDF files are read and audited, but fixes can't
   be applied to them. Images in PDFs (art pages) aren't read at all.
-- **One user at a time.** Edits write straight to the file. There is no multi-user locking, and versions
+- **No logins.** Anyone with the `--share` link can type any name and can also approve suggestions,
+  so share it only with your team. Real use would need accounts with an owner role.
+- **Edits are not live like Google Docs.** Suggestions are applied one at a time by the owner; if two
+  teammates fix the same sentence, the second approval fails safely and must be re-suggested. Versions
   are kept per file name, so two GDDs with the same name in different folders would share a history.
 - **Groq's free tier is rate-limited** (1000 output tokens per minute), so heavy use hits 429 errors;
   wait a minute or switch to Ollama.
 
 ## Future improvements
 
-- **Team suggestions:** let teammates submit fixes to a shared inbox that the GDD owner approves,
-  so the GDD is edited by the team like a shared doc but every change is still reviewed.
+- **Accounts and roles:** logins so only the GDD owner can approve, and teammates see their own
+  suggestions' status.
 - **Agent access through MCP:** expose the audit, idea check and New GDD as tools so an AI agent can
   run a full audit-fix-re-audit loop, with a person approving each edit.
 
@@ -226,6 +238,11 @@ question ──► retriever (BM25 over docs/) ──► top 8 excerpts, numbere
      fix as the next version, in `gdd_versions/` (git-ignored, outside `docs/` so it is never searched).
      The Versions section compares any two (`difflib`, no AI) and restores any one, saving the current
      text first so a restore can be undone too.
+  5. **Or suggest** (`suggestions.SuggestionBox`): instead of applying, a teammate types their name and
+     sends the fix to the owner's inbox (SQLite, `suggestions.db`). In the **Suggestions** tab the owner
+     approves it (same `apply_edit`, then a version "Suggestion #n by name") or rejects it with a reason.
+     If the GDD changed since the fix was written, the quoted text no longer matches, so approval fails
+     safely and nothing is overwritten, like a merge conflict in git.
 - `lorekeeper/skeleton.py` powers the **New GDD** tab: a pitch becomes a GDD with the standard
   sections (anything the pitch doesn't cover is marked TBD), saved into the knowledge base.
 
@@ -290,7 +307,7 @@ clicks Download, so there is one source of truth.
 
 ### Why tests with a fake model?
 All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
-The 170 tests replace it with a fake that returns fixed replies, so they run in about a second,
+The 190 tests replace it with a fake that returns fixed replies, so they run in about a second,
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 
