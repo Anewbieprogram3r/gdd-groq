@@ -39,8 +39,9 @@ function, and the tests pass a fake one).
 - **Settings** come from `.env`: `PROVIDER` (`ollama` or `groq`, overridable with `--provider`),
   `MODEL`, `RETRIEVER`, `MAX_TOKENS` (default 900, because Groq's free tier allows 1000 output
   tokens per minute). Constants: `TOP_K = 8` chunks per question, `HISTORY_TURNS = 6`.
-- **`make_client()`** builds one OpenAI-compatible client for either provider. Ollama and Groq
-  speak the same API, so the rest of the code doesn't care which one is used.
+- **The model** comes from `lorekeeper/llm.py` (shared with `mcp_server.py`): `settings_from_env`,
+  `make_client` (one OpenAI-compatible client for either provider; Ollama and Groq speak the same API)
+  and `make_llm`, which wraps it as `call_llm(messages) -> str`. A bad setting stops the app with a clear message.
 - **Start-up** loads `docs/` into chunks, builds the retriever and opens the question log.
 - **Chat:** `chat()` retrieves excerpts, numbers them `[1]..[8]` (`build_context`), sends the system
   prompt + recent history + excerpts (`build_messages`), then appends only the sources the model
@@ -74,6 +75,18 @@ function, and the tests pass a fake one).
 - **New GDD:** `generate_gdd()` drafts a GDD from a pitch (kept in `gr.State`); `save_gdd(skel, fmt)`
   writes it to `docs/uploads/` as Markdown or Word and rebuilds the index, so Chat can answer about it
   at once. `download_gdd_md()` / `download_gdd_docx()` give a copy without saving.
+
+### `lorekeeper/llm.py`: the model client
+- `settings_from_env(argv)` reads `PROVIDER`, `GROQ_API_KEY`, `MODEL`, `MAX_TOKENS` (`--provider` wins).
+- `make_client(provider, api_key, model)` returns `(client, model)`; raises `ValueError` for an unknown
+  provider or a missing Groq key. `make_llm(client, model, max_tokens)` returns `llm(messages) -> str`.
+
+### `mcp_server.py`: LoreKeeper tools for an AI agent (in progress)
+- FastMCP over stdio. Tools: `list_gdds`, `search_gdd`, `audit_gdd`, `suggest_fix`, `check_idea`,
+  `list_versions`, `diff_versions`, `submit_suggestion`, `list_suggestions`; resource `gdd://{name}`.
+- Least privilege: nothing can apply, approve or restore. The agent's only write is `submit_suggestion`,
+  which lands in the same inbox as teammates' fixes. Every tool returns `{"error": True, "message"}`
+  instead of raising.
 
 ### `lorekeeper/ingest.py`: files to chunks
 - `Chunk(text, source, location)` with `.citation`, e.g. `gdd.md (Levels > Nancie)`.
@@ -178,6 +191,8 @@ function, and the tests pass a fake one).
 | `test_audit.py` | findings validated (bad/out-of-range/duplicate numbers, severity), citations from our chunks, one file only, model errors, fix rewrites the side not kept |
 | `test_versions.py` | numbering per file, snapshots unaffected by later edits, restore undoable, bad version leaves file alone, CRLF and Unicode kept, diffs |
 | `test_suggestions.py` | submit validation, pending/history order, inbox survives a restart, approve applies + saves versions, reject, stale text or missing GDD fails safely, double decisions refused |
+| `test_llm.py` | settings from .env and `--provider`, client per provider, missing key / bad provider errors, llm wrapper |
+| `test_mcp_server.py` | exact tool list with no write tools, descriptions, search/audit/fix/idea/versions results, error dicts never raise, resource can't leave docs/, suggestions stay pending |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
 | `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |

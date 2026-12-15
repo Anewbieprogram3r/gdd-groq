@@ -35,11 +35,11 @@ from pathlib import Path
 
 import gradio as gr
 from dotenv import load_dotenv
-from openai import OpenAI
 
 from lorekeeper.edits import apply_edit
 from lorekeeper.ideas import check_idea, propose_fix
 from lorekeeper.ingest import load_docs
+from lorekeeper.llm import make_client, make_llm, settings_from_env
 from lorekeeper.question_log import QuestionLog
 from lorekeeper.retriever import make_retriever
 from lorekeeper.skeleton import make_skeleton, save_docx, save_skeleton, to_markdown
@@ -52,14 +52,11 @@ from lorekeeper.suggestions import SuggestionBox
 
 load_dotenv()
 
-API_KEY = os.environ.get("GROQ_API_KEY")
-PROVIDER = os.environ.get("PROVIDER", "ollama").lower()  # "ollama" or "groq"
-if "--provider" in sys.argv:  # command line wins over .env
-    PROVIDER = sys.argv[sys.argv.index("--provider") + 1].lower()
-MODEL = os.environ.get("MODEL")  # optional override; default depends on provider
+SETTINGS = settings_from_env(sys.argv)   # PROVIDER, GROQ_API_KEY, MODEL, MAX_TOKENS; --provider wins
+PROVIDER = SETTINGS["provider"]          # "ollama" or "groq"
+MAX_TOKENS = SETTINGS["max_tokens"]      # Groq free tier: 1000 output tokens/min
 RETRIEVER = os.environ.get("RETRIEVER", "bm25")  # "bm25" or "embeddings"
 TOP_K = 8            # chunks sent to the model per question
-MAX_TOKENS = int(os.environ.get("MAX_TOKENS", 900))  # Groq free tier: 1000 output tokens/min
 UPLOAD_DIR = "docs/uploads"
 VERSIONS_DIR = "gdd_versions"   # v1, v2, ... of each GDD (git-ignored, outside docs/)
 HISTORY_TURNS = 6    # recent chat messages the model sees
@@ -80,20 +77,11 @@ suggestion_box = SuggestionBox("suggestions.db", "docs", VERSIONS_DIR)   # git-i
 
 # ---------- model client and knowledge base (built once at start-up) ----------
 
-def make_client():
-    """Return (client, model) for the chosen provider. Both speak the OpenAI API format."""
-    if PROVIDER == "ollama":
-        client = OpenAI(base_url="http://localhost:11434/v1", api_key="ollama")
-        return client, MODEL or "qwen2.5:3b"
-    if PROVIDER == "groq":
-        if not API_KEY:
-            raise SystemExit("GROQ_API_KEY not found. Add it to .env or use PROVIDER=ollama.")
-        client = OpenAI(base_url="https://api.groq.com/openai/v1", api_key=API_KEY)
-        return client, MODEL or "qwen/qwen3.8-27b"
-    raise SystemExit(f"Unknown PROVIDER '{PROVIDER}'. Use 'ollama' or 'groq'.")
-
-
-client, MODEL = make_client()
+try:
+    client, MODEL = make_client(PROVIDER, SETTINGS["api_key"], SETTINGS["model"])
+except ValueError as exc:   # bad PROVIDER or missing key: stop with a clear message, not a traceback
+    raise SystemExit(str(exc))
+call_llm = make_llm(client, MODEL, MAX_TOKENS)   # llm(messages) -> str, used by Review and New GDD
 
 chunks = load_docs("docs")
 retriever = make_retriever(chunks, RETRIEVER)
@@ -221,12 +209,6 @@ def clear_documents():
 
 
 # ---------- Review tab: check a new idea ----------
-
-def call_llm(messages):
-    """The real model, in the shape lorekeeper/ideas.py expects: messages in, text out."""
-    response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0.2, max_tokens=MAX_TOKENS)
-    return response.choices[0].message.content or ""
-
 
 def run_check(idea):
     """Check idea button: lore verdict + design review as Markdown, plus the raw result
