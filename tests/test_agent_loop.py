@@ -247,3 +247,28 @@ def test_save_run_writes_report_and_trace(tmp_path):
     assert json.loads(report.read_text())["status"] == "success"
     lines = (tmp_path / f"{run.state['run_id']}.jsonl").read_text().splitlines()
     assert json.loads(lines[-1])["event"] == "termination"
+
+
+# ---------- a model that invents a tool name (seen live on Groq) ----------
+
+class InventsToolModel(FakeModel):
+    """First call fails the way Groq does when the model calls a tool that doesn't exist."""
+
+    def __call__(self, messages, tools):
+        self.seen.append([dict(m) for m in messages])
+        if len(self.seen) == 1:
+            raise RuntimeError("Error code: 400 - {'error': {'message': \"tool call validation failed: attempted "
+                               "to call tool 'check_implementation' which was not in request.tools\", "
+                               "'code': 'tool_use_failed'}}")
+        return say("Recovered.")
+
+
+def test_invented_tool_name_is_corrected_not_fatal():
+    model = InventsToolModel()
+    tools = [{"type": "function", "function": {"name": "audit_gdd", "description": "", "parameters": {}}}]
+    run = asyncio.run(run_agent("Audit lt.md", model, FakeTools(), tools))
+    assert run.state["status"] == "success" and run.state["steps"] == 2
+    assert any(e["event"] == "invalid_tool_call" for e in run.trace)
+    correction = model.seen[1][-1]
+    assert correction["role"] == "user" and "check_implementation" in correction["content"]
+    assert "audit_gdd" in correction["content"]          # tells the model which tools exist
