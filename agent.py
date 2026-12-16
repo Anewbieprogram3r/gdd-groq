@@ -37,7 +37,7 @@ def parse_args(argv=None):
     p.add_argument("--gdd", required=True, help="GDD file name, e.g. Lantern_Tide_GDD.md")
     p.add_argument("--provider", help="ollama or groq (default: PROVIDER in .env)")
     p.add_argument("--model", help="model name (default: the provider's default)")
-    p.add_argument("--max-steps", type=int, default=8)
+    p.add_argument("--max-steps", type=int, default=14)
     p.add_argument("--max-suggestions", type=int, default=3)
     return p.parse_args(argv)
 

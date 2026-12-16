@@ -25,6 +25,10 @@ Use the tools to: audit the GDD, write a fix for each HIGH severity finding with
 and send each good fix with submit_suggestion so the GDD owner can approve or reject it.
 You can never change the GDD yourself; a person approves every change.
 Check a fix before you submit it: it must not drop information the GDD needs.
+suggest_fix needs BOTH arguments: finding = one finding object copied exactly from the
+"findings" list that audit_gdd returned (a JSON object, not a string), and keep = "a" or "b"
+(the side that is right). submit_suggestion needs the fix object that suggest_fix returned.
+Only call tools from the tool list, spelled exactly as listed.
 When you are done, reply with a short summary of what you found and submitted, and call no tools."""
 
 
@@ -60,21 +64,23 @@ class AgentRun:
 
     def check_call(self, name, args):
         """None if the call may run, otherwise the reason it is refused."""
-        # TODO 1: name not in ALLOWED_TOOLS -> return f"Tool '{name}' is not permitted."
-        # TODO 2: for "submit_suggestion": fix = args.get("fix") or {}
-        #         key = (fix.get("file"), fix.get("before"), fix.get("after"))
-        #         key already in self._submitted -> return f"Already submitted as suggestion #{self._submitted[key]}."
-        #         len(self.state["suggestions"]) >= self.state["max_suggestions"]
-        #             -> return "Suggestion budget used up for this run."
-        # TODO 3: otherwise return None
-        raise NotImplementedError
+        if name not in ALLOWED_TOOLS:
+            return f"Tool '{name}' is not permitted."
+        if name == "submit_suggestion":
+            fix = args.get("fix") or {}
+            key = (fix.get("file"), fix.get("before"), fix.get("after"))
+            if key in self._submitted:
+                return f"Already submitted as suggestion #{self._submitted[key]}."
+            if len(self.state["suggestions"]) >= self.state["max_suggestions"]:
+                return "Suggestion budget used up for this run."
+        return None
 
     def record(self, name, args, result):
         """Remember a successful submit so the same fix is never sent twice."""
-        # TODO: only for "submit_suggestion" when result is a dict with "suggestion_id":
-        #       store self._submitted[key] = result["suggestion_id"] (same key as check_call)
-        #       and append the id to self.state["suggestions"]
-        raise NotImplementedError
+        if name == "submit_suggestion" and isinstance(result, dict) and "suggestion_id" in result:
+            fix = args.get("fix") or {}
+            self._submitted[(fix.get("file"), fix.get("before"), fix.get("after"))] = result["suggestion_id"]
+            self.state["suggestions"].append(result["suggestion_id"])
 
 
 async def run_agent(goal, llm_step, call_tool, tools, max_steps=8, max_suggestions=3):
@@ -88,30 +94,52 @@ async def run_agent(goal, llm_step, call_tool, tools, max_steps=8, max_suggestio
     run.log("start", goal=goal)
     while run.state["steps"] < max_steps:
         run.state["steps"] += 1
-        # TODO A: reply = llm_step(messages, tools)
-        #         if it raises -> return run after run.finish("llm_failure", f"Model call failed: {exc}")
-        # TODO B: calls = reply.get("tool_calls") or []
-        #         no calls -> run.state["summary"] = reply.get("content") or ""
-        #                     run.finish("success", "the model finished and called no more tools"); return run
-        # TODO C: append the model's turn so it remembers what it asked for:
-        #         {"role": "assistant", "content": reply.get("content") or "",
-        #          "tool_calls": [{"id": c["id"], "type": "function",
-        #                          "function": {"name": c["name"], "arguments": c.get("arguments") or "{}"}} for c in calls]}
-        # TODO D: for each call c:
-        #   1. args = json.loads(c.get("arguments") or "{}"); must be a dict
-        #      bad JSON / not a dict -> result = {"error": True, "message": f"Bad arguments: {exc}"}
-        #                               run.log("bad_arguments", tool=c["name"])
-        #   2. else refusal = run.check_call(c["name"], args)
-        #      refusal -> result = {"error": True, "message": refusal}; run.log("blocked_tool", tool=..., reason=refusal)
-        #   3. else result = await call_tool(c["name"], args)
-        #      if it raises -> return run after run.finish("tool_failure", f"{c['name']} failed: {exc}")
-        #      run.state["tools_used"].append(c["name"]); run.record(c["name"], args, result)
-        #      run.log("tool_called", tool=c["name"], error=bool(isinstance(result, dict) and result.get("error")))
-        #   4. ALWAYS answer the call: messages.append({"role": "tool", "tool_call_id": c["id"],
-        #                                                "content": json.dumps(result)})
-        raise NotImplementedError
+        try:
+            reply = llm_step(messages, tools)
+        except Exception as exc:
+            if "tool_use_failed" in str(exc):          # bad tool name or arguments: tell the model why
+                names = ", ".join(t["function"]["name"] for t in tools)
+                run.log("invalid_tool_call", error=str(exc)[:300])
+                messages.append({"role": "user", "content": f"That tool call was rejected: {str(exc)[:500]}. "
+                                                            f"Fix it and try again. Use only these tools: {names}."})
+                continue
+            run.finish("llm_failure", f"Model call failed: {exc}")
+            return run
+        calls = reply.get("tool_calls") or []
+        if not calls:
+            run.state["summary"] = reply.get("content") or ""
+            run.finish("success", "the model finished and called no more tools")
+            return run
+        messages.append({"role": "assistant", "content": reply.get("content") or "",
+                         "tool_calls": [{"id": c["id"], "type": "function",
+                                         "function": {"name": c["name"], "arguments": c.get("arguments") or "{}"}}
+                                        for c in calls]})
+        for c in calls:
+            try:
+                args = json.loads(c.get("arguments") or "{}")
+                if not isinstance(args, dict):
+                    raise ValueError("arguments must be a JSON object")
+            except ValueError as exc:
+                result = {"error": True, "message": f"Bad arguments: {exc}"}
+                run.log("bad_arguments", tool=c["name"])
+            else:
+                refusal = run.check_call(c["name"], args)
+                if refusal:
+                    result = {"error": True, "message": refusal}
+                    run.log("blocked_tool", tool=c["name"], reason=refusal)
+                else:
+                    try:
+                        result = await call_tool(c["name"], args)
+                    except Exception as exc:
+                        run.finish("tool_failure", f"{c['name']} failed: {exc}")
+                        return run
+                    run.state["tools_used"].append(c["name"])
+                    run.record(c["name"], args, result)
+                    run.log("tool_called", tool=c["name"], error=bool(isinstance(result, dict) and result.get("error")))
+            messages.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result)})
     run.finish("budget_exhausted", f"step budget of {max_steps} reached")
     return run
+
 
 def make_llm_step(client, model, max_tokens=900):
     """Wrap an OpenAI-compatible client (Groq, Ollama, ...) as llm_step(messages, tools)."""

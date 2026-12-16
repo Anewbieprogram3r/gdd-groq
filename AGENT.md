@@ -11,7 +11,7 @@ the GDD owner's Suggestions inbox. End with a short summary of what was found an
 ## State
 
 - The goal and the GDD name
-- Steps used / `max_steps` (default 8 model turns)
+- Steps used / `max_steps` (default 14 model turns in agent.py; a bad tool call costs a turn)
 - Suggestions submitted / `max_suggestions` (default 3), and which fixes were already sent
 - Tools used, the trace (`agent_runs/<run_id>.jsonl`) and the report (`agent_runs/<run_id>.json`)
 
