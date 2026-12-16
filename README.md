@@ -209,7 +209,10 @@ the rewrite dropped mirrors from the tutorial: the reason a person approves ever
 check its fix → `submit_suggestion`, then stopped with `success` after 10 of 14 steps:
 *"Audit of Lantern_Tide_GDD.md found one HIGH severity finding: Gap in tutorial onboarding ... Fix
 submitted (Suggestion #5, pending owner approval) ... no changes were made to the GDD directly."* Like
-the Inspector run, its fix again dropped mirrors, so the owner rejected #5.
+the Inspector run, its fix again dropped mirrors, so the owner rejected #5. The same command with
+`--provider ollama` (local `qwen2.5:3b`, which also runs the audit) made one correct tool call, but its
+audit found no problems, and it stopped with `success` after 2 steps: same tools and guard rails,
+a weaker brain that misses the gap.
 
 ## Known limitations
 
