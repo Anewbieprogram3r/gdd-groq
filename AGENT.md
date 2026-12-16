@@ -30,7 +30,8 @@ in the app's Suggestions tab, where a stale fix fails safely instead of overwrit
 
 ## Evidence and exit
 
-Every run writes a trace of each step (tool called, blocked, bad arguments) and a final report.
+Every run writes a trace of each step (tool called, blocked, bad arguments, invalid tool call sent
+back to the model) and a final report.
 It stops with exactly one status: `success` (the model finished), `budget_exhausted` (step limit),
 `llm_failure` (the model call failed) or `tool_failure` (the MCP server failed). The submitted
 suggestions are the evidence the owner reviews; nothing in the GDD changes until they approve.

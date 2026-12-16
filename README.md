@@ -52,6 +52,7 @@ The project grew out of the author's experience as PM on
 | "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
 | "Teammates want to fix things too" | **Suggestions**: anyone with the share link sends a fix; the owner approves (new version) or rejects |
 | "Let an AI agent review our GDD" | **MCP server** (`mcp_server.py`) gives agents such as Claude Desktop the audit, idea check and search as tools; agents can only *suggest* |
+| "Can a cheaper or local model do that too?" | **`agent.py`** lets any tool-calling model (Groq, Ollama, any OpenAI-compatible API) drive the same tools in a bounded loop: audit → fix → suggestion, with a step budget and a trace |
 
 ## Technology stack
 
@@ -62,7 +63,7 @@ The project grew out of the author's experience as PM on
 | UI | Gradio 6 |
 | Search (RAG) | `rank_bm25` keyword search; optional `sentence-transformers` embeddings |
 | Files | `pypdf` (PDF), `python-docx` (Word read and write) |
-| Agent tools | `mcp` (FastMCP, stdio transport), tested with MCP Inspector |
+| Agent tools | `mcp` (FastMCP, stdio transport), tested with MCP Inspector; `agent.py` is an MCP client with a bounded tool-calling loop |
 | Storage | SQLite (built into Python) for the question log and the suggestion inbox |
 | Config | `python-dotenv` (`.env`, see `.env.example`) |
 | Tests | `pytest`, with a fake model so no API key is needed |
@@ -81,7 +82,8 @@ The project grew out of the author's experience as PM on
 | 8 | GDD versions: snapshot on every applied fix, compare, restore (restores are undoable too) | Done |
 | 9 | Team suggestion inbox: teammates send fixes, the GDD owner approves (new version) or rejects | Done |
 | 10 | MCP server: audit, idea check, search, versions and suggestions as tools for an AI agent | Done |
-| 11 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
+| 11 | Agent loop (`agent.py`): any model drives the MCP tools within budgets; trace + report per run | Done |
+| 12 | Evaluations (known-answer questions, planted contradictions), demo script | Planned |
 
 ## Setup instructions
 
@@ -202,6 +204,13 @@ light from a prism."; `submit_suggestion(fix, "Inspector")` → `{"suggestion_id
 "pending_approval"}`. The fix waits in the Suggestions tab. In testing, the owner rejected it, because
 the rewrite dropped mirrors from the tutorial: the reason a person approves every change.
 
+**7. The agent loop does the same on its own:** `python agent.py --gdd Lantern_Tide_GDD.md --provider groq`
+(Groq `qwen/qwen3.8-27b`) called `list_gdds` → `audit_gdd` → `suggest_fix` → `search_gdd` three times to
+check its fix → `submit_suggestion`, then stopped with `success` after 10 of 14 steps:
+*"Audit of Lantern_Tide_GDD.md found one HIGH severity finding: Gap in tutorial onboarding ... Fix
+submitted (Suggestion #5, pending owner approval) ... no changes were made to the GDD directly."* Like
+the Inspector run, its fix again dropped mirrors, so the owner rejected #5.
+
 ## Known limitations
 
 - **The audit misses some problems and raises some false alarms.** On the author's team GDD it found a
@@ -217,6 +226,10 @@ the rewrite dropped mirrors from the tutorial: the reason a person approves ever
 - **Edits are not live like Google Docs.** Suggestions are applied one at a time by the owner; if two
   teammates fix the same sentence, the second approval fails safely and must be re-suggested. Versions
   are kept per file name, so two GDDs with the same name in different folders would share a history.
+- **The agent is only as good as its model.** In its first live run Qwen invented tool names
+  (`list_gds`, `suggest_free`) and left out required arguments; the controller turned each mistake into
+  an error message and a used step, and the run ended with `budget_exhausted` instead of doing harm.
+  Clearer instructions fixed it, but small local models may still run out of steps.
 - **Groq's free tier is rate-limited** (1000 output tokens per minute), so heavy use hits 429 errors;
   wait a minute or switch to Ollama.
 
@@ -224,8 +237,8 @@ the rewrite dropped mirrors from the tutorial: the reason a person approves ever
 
 - **Accounts and roles:** logins so only the GDD owner can approve, and teammates see their own
   suggestions' status.
-- **An agent loop:** a small controller that audits every GDD, suggests a fix per finding and re-audits,
-  with a round limit, so the owner gets one batch of suggestions to review.
+- **A re-audit step for the agent:** after the owner approves its suggestions, the agent re-audits and
+  reports which findings are really gone, and evals that compare models on the same planted problems.
 
 ## Use LoreKeeper from an AI agent (MCP)
 
@@ -267,6 +280,31 @@ inbox next to `mcp_server.py`, so it works whatever folder the client starts it 
   }
 }
 ```
+
+### Same tools, different brains: `agent.py`
+
+Claude Desktop is one *host* for these tools. `agent.py` is another: a small MCP client that starts
+`mcp_server.py`, hands its tools to **any model with tool calling** (Groq, a local Ollama model, or any
+OpenAI-compatible API) and lets that model review a GDD on its own:
+
+```bash
+python agent.py --gdd Lantern_Tide_GDD.md --provider groq
+python agent.py --gdd Lantern_Tide_GDD.md --provider ollama          # or --model <any tool-calling model>
+```
+
+Options: `--max-steps` (default 14 model turns), `--max-suggestions` (default 3).
+
+The model only *proposes* tool calls; the controller (`lorekeeper/agent_loop.py`) decides, following the
+contract in [`AGENT.md`](AGENT.md):
+
+- only the read/preview tools and `submit_suggestion` may run; anything else is refused;
+- a step budget and a suggestion budget, and the same fix is never submitted twice in a run;
+- a bad tool call (unknown name, missing arguments) is sent back to the model as an error to fix,
+  costing one step, instead of crashing the run;
+- every run ends with one status (`success`, `budget_exhausted`, `llm_failure`, `tool_failure`) and
+  writes a report and a step-by-step trace to `agent_runs/` (git-ignored).
+
+Whatever the agent submits waits in the Suggestions tab like a teammate's fix.
 
 ## How it works
 
@@ -370,7 +408,7 @@ clicks Download, so there is one source of truth.
 
 ### Why tests with a fake model?
 All the logic lives in `lorekeeper/` as plain Python, and the model is passed in as a function.
-The 220 tests replace it with a fake that returns fixed replies, so they run in about a second,
+The 239 tests replace it with a fake that returns fixed replies, so they run in about a second,
 need no API key, and catch edge cases (broken files, odd encodings, bad JSON from the model,
 unsafe edits) that would be hard to trigger with a real model.
 

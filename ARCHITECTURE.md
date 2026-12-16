@@ -29,6 +29,15 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
                  └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
+Outside the app, AI agents use the same functions through MCP and can only reach the inbox:
+
+```
+   Claude Desktop / MCP Inspector ──┐
+                                    ├─► mcp_server.py (tools) ─► audit / ideas / search / versions
+   agent.py (Groq, Ollama, ...) ────┘                          └─► suggestions.submit ─► inbox
+     └─ agent_loop.run_agent: allowed tools, step + suggestion budgets, trace + report
+```
+
 `app.py` holds the UI and the model client. Everything under `lorekeeper/` is plain Python with
 no UI and no network calls, so it is fully covered by fast tests (the model is passed in as a
 function, and the tests pass a fake one).
@@ -92,6 +101,19 @@ function, and the tests pass a fake one).
   (`knowledge_base()`), so fixes applied in the app are seen at once.
 - `rank_bm25` (and so numpy) is imported at start-up: importing it during the first tool call froze the
   stdio pipe on Windows. Logs go to stderr because stdout carries the MCP messages.
+
+### `agent.py` + `lorekeeper/agent_loop.py`: the agent loop (any model)
+- `agent.py` is an MCP client: it starts `mcp_server.py` over stdio, lists its tools, and wires a model
+  (`make_llm_step`, OpenAI tool-calling format, Groq / Ollama / any compatible API) and the MCP session
+  into `run_agent`. Reports and traces go to `agent_runs/` (git-ignored).
+- `run_agent(goal, llm_step, call_tool, tools, max_steps, max_suggestions)` is the bounded loop. The
+  model proposes tool calls; `AgentRun.check_call` refuses tools outside `ALLOWED_TOOLS`, a full
+  suggestion budget and repeat submits; `record` remembers submitted fixes (idempotency).
+- A provider error `tool_use_failed` (invented tool name, missing arguments) is logged as
+  `invalid_tool_call` and returned to the model as a user message with the reason, costing a step.
+  Other model errors end the run with `llm_failure`; a raising MCP call ends it with `tool_failure`.
+- The model and the tools are passed in, so the tests use a scripted model and fake tools.
+  The contract (goal, state, tools, authority, evidence and exit) is in `AGENT.md`.
 
 ### `lorekeeper/ingest.py`: files to chunks
 - `Chunk(text, source, location)` with `.citation`, e.g. `gdd.md (Levels > Nancie)`.
@@ -198,6 +220,7 @@ function, and the tests pass a fake one).
 | `test_suggestions.py` | submit validation, pending/history order, inbox survives a restart, approve applies + saves versions, reject, stale text or missing GDD fails safely, double decisions refused |
 | `test_llm.py` | settings from .env and `--provider`, client per provider, missing key / bad provider errors, llm wrapper |
 | `test_mcp_server.py` | exact tool list with no write tools, descriptions, search/audit/fix/idea/versions results, error dicts never raise, resource can't leave docs/, suggestions stay pending |
+| `test_agent_loop.py` | tool format, allowed tools only, budgets, no double submits, bad JSON arguments, invented tool names recovered, model/tool failures, success summary, report + trace saved |
 | `test_edits.py` | every refusal case leaves the file untouched; CRLF preserved |
 | `test_question_log.py` | answers saved, size cap, old-database upgrade, JSON/Markdown export |
 | `test_skeleton.py` | template order, TBD for gaps, junk headings dropped, title rules, bad JSON, safe filenames, no overwrite, Markdown and Word saves load into the knowledge base |
