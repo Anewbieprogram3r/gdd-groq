@@ -211,7 +211,8 @@ check its fix → `submit_suggestion`, then stopped with `success` after 10 of 1
 submitted (Suggestion #5, pending owner approval) ... no changes were made to the GDD directly."* Like
 the Inspector run, its fix again dropped mirrors, so the owner rejected #5. The same command with
 `--provider ollama` (local `qwen2.5:3b`, which also runs the audit) made one correct tool call, but its
-audit found no problems, and it stopped with `success` after 2 steps: same tools and guard rails,
+audit found no problems (also with Ollama's context window raised from 4096 to 8192 tokens, so the whole
+GDD fit), and it stopped with `success` after 2 steps: same tools and guard rails,
 a weaker brain that misses the gap.
 
 ## Known limitations
