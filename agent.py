@@ -67,7 +67,7 @@ async def main(args, llm_step=None):
                 except json.JSONDecodeError:
                     return {"error": True, "message": text[:500]}
 
-            goal = (f"Review the GDD '{args.gdd}'. Audit it, write fixes for the high severity findings, "
+            goal = (f"Review the GDD '{args.gdd}'. Audit it, write fixes for its findings (high severity first), "
                     f"and submit the good ones as suggestions for the owner.")
             run = await run_agent(goal, llm_step, call_tool, tools, args.max_steps, args.max_suggestions)
     report = save_run(run, RUNS_DIR)

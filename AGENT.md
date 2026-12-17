@@ -5,7 +5,7 @@ Day 8 lab contracts. Any model with tool calling can play the agent; this contra
 
 ## Goal
 
-Review one named GDD: audit it, write a fix for each high-severity finding, and send good fixes to
+Review one named GDD: audit it, write a fix for each finding (high severity first, at most 3), and send good fixes to
 the GDD owner's Suggestions inbox. End with a short summary of what was found and submitted.
 
 ## State
