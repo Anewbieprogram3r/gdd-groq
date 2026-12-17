@@ -51,7 +51,7 @@ The project grew out of the author's experience as PM on
 | "Our docs are in Word / PDF" | **Documents** loads .md, .txt, .pdf and .docx, searchable right away |
 | "Share what the team asked" | Every Q&A is saved and exports to JSON, Markdown or Word |
 | "Teammates want to fix things too" | **Suggestions**: anyone with the share link sends a fix; the owner approves (new version) or rejects |
-| "Let an AI agent review our GDD" | **MCP server** (`mcp_server.py`) gives agents such as Claude Desktop the audit, idea check and search as tools; agents can only *suggest* |
+| "Let an AI agent review our GDD" | **MCP server** (`mcp_server.py`) gives AI agents (tested with MCP Inspector and `agent.py`) the audit, idea check and search as tools; agents can only *suggest* |
 | "Can a cheaper or local model do that too?" | **`agent.py`** lets any tool-calling model (Groq, Ollama, any OpenAI-compatible API) drive the same tools in a bounded loop: audit → fix → suggestion, with a step budget and a trace |
 
 ## Technology stack
@@ -197,7 +197,7 @@ In **Suggestions**, the owner enters 1 and clicks **Approve and apply** → *"Ap
 Saved as v4"*. If Mary suggested a different fix to the same sentence, approving hers afterwards shows
 *failed: Expected the text once in Lantern_Tide_GDD.md, found it 0 times*, and the GDD is untouched.
 
-**6. An AI agent reviews the GDD over MCP:** in MCP Inspector (or Claude Desktop), the agent calls
+**6. An AI agent reviews the GDD over MCP:** in MCP Inspector, the agent calls
 `audit_gdd("Lantern_Tide_GDD.md")` → the prism finding above; `suggest_fix(finding, "a")` → *Before:*
 "Tutorial. Teaches mirrors only." *After:* "Tutorial. Teaches that Type B crystals only react to coloured
 light from a prism."; `submit_suggestion(fix, "Inspector")` → `{"suggestion_id": 4, "status":
@@ -270,7 +270,7 @@ npx @modelcontextprotocol/inspector python mcp_server.py --provider groq
 ```
 Connect, then **Tools → List Tools**. (`mcp dev mcp_server.py` also works if you have `uv`.)
 
-**Use it from Claude Desktop:** add this to `claude_desktop_config.json` (Settings → Developer → Edit
+**Use it from Claude Desktop (not yet tested by the author):** any MCP host should work. For Claude Desktop, add this to `claude_desktop_config.json` (Settings → Developer → Edit
 Config), with your own path, then restart Claude Desktop. The server finds `docs/`, `.env` and the
 inbox next to `mcp_server.py`, so it works whatever folder the client starts it in:
 ```json
@@ -286,7 +286,7 @@ inbox next to `mcp_server.py`, so it works whatever folder the client starts it 
 
 ### Same tools, different brains: `agent.py`
 
-Claude Desktop is one *host* for these tools. `agent.py` is another: a small MCP client that starts
+MCP Inspector is one *host* for these tools (Claude Desktop should be another). `agent.py` is a host too: a small MCP client that starts
 `mcp_server.py`, hands its tools to **any model with tool calling** (Groq, a local Ollama model, or any
 OpenAI-compatible API) and lets that model review a GDD on its own:
 

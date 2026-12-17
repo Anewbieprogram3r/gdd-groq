@@ -32,7 +32,7 @@ A guide to how the code fits together. For setup, see [README.md](README.md).
 Outside the app, AI agents use the same functions through MCP and can only reach the inbox:
 
 ```
-   Claude Desktop / MCP Inspector ──┐
+   MCP Inspector (Claude Desktop) ──┐
                                     ├─► mcp_server.py (tools) ─► audit / ideas / search / versions
    agent.py (Groq, Ollama, ...) ────┘                          └─► suggestions.submit ─► inbox
      └─ agent_loop.run_agent: allowed tools, step + suggestion budgets, trace + report
