@@ -71,7 +71,9 @@ Answer using ONLY the numbered GDD excerpts provided with each question.
 - Several games' GDDs may be loaded; each excerpt's Source names its file. If the question does
   not name a game and the excerpts answer it for more than one game, answer briefly for each
   game, naming it, instead of refusing.
-- If the excerpts do not contain the answer, start your reply with exactly:
+- If the excerpts answer only part of the question, answer that part and say briefly what the
+  GDD does not cover. Do not refuse a question the excerpts partly answer.
+- If the excerpts contain nothing that answers the question, start your reply with exactly:
   "{NOT_FOUND}"
   Then stop. Do not add general knowledge, guesses or suggestions.
 - Be concise. Use short paragraphs or bullet points."""
