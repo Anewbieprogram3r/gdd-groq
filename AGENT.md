@@ -17,9 +17,10 @@ the GDD owner's Suggestions inbox. End with a short summary of what was found an
 
 ## Permitted tools
 
-`list_gdds`, `search_gdd`, `audit_gdd`, `suggest_fix`, `check_idea`, `list_versions`,
-`diff_versions`, `list_suggestions` (read or preview only) and `submit_suggestion` (writes only to
-the inbox). Any other tool name is refused by the controller and never reaches the server.
+`list_gdds`, `search_gdd`, `audit_gdd`, `suggest_fix` (read or preview only) and
+`submit_suggestion` (writes only to the inbox). Any other tool name is refused by the controller and
+never reaches the server. The other MCP tools (versions, inbox list, idea check) are left out on
+purpose: with them listed, a test run wandered between them until the step budget ran out.
 
 ## Authority
 

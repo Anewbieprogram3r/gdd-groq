@@ -17,8 +17,9 @@ import uuid
 from pathlib import Path
 from datetime import datetime, timezone
 
-ALLOWED_TOOLS = {"list_gdds", "search_gdd", "audit_gdd", "suggest_fix", "check_idea",
-                 "list_versions", "diff_versions", "submit_suggestion", "list_suggestions"}
+# Only what the review job needs: fewer tools keep the model on task (with versions and the inbox
+# listed, it wandered between them instead of fixing). The MCP server still offers all tools to other hosts.
+ALLOWED_TOOLS = {"list_gdds", "search_gdd", "audit_gdd", "suggest_fix", "submit_suggestion"}
 
 AGENT_PROMPT = """You are LoreKeeper's review agent for a game design document (GDD).
 Use the tools to: audit the GDD, write a fix for each HIGH severity finding with suggest_fix,
@@ -28,7 +29,8 @@ Check a fix before you submit it: it must not drop information the GDD needs.
 suggest_fix needs BOTH arguments: finding = one finding object copied exactly from the
 "findings" list that audit_gdd returned (a JSON object, not a string), and keep = "a" or "b"
 (the side that is right). submit_suggestion needs the fix object that suggest_fix returned.
-Only call tools from the tool list, spelled exactly as listed.
+Only call tools from the tool list, spelled exactly as listed. Never repeat a call you already made.
+If the audit finds no HIGH severity findings, say so and stop.
 When you are done, reply with a short summary of what you found and submitted, and call no tools."""
 
 

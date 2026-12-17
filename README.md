@@ -301,7 +301,8 @@ Options: `--max-steps` (default 14 model turns), `--max-suggestions` (default 3)
 The model only *proposes* tool calls; the controller (`lorekeeper/agent_loop.py`) decides, following the
 contract in [`AGENT.md`](AGENT.md):
 
-- only the read/preview tools and `submit_suggestion` may run; anything else is refused;
+- only `list_gdds`, `search_gdd`, `audit_gdd`, `suggest_fix` and `submit_suggestion` may run (a smaller
+  tool list keeps the model on task); anything else is refused;
 - a step budget and a suggestion budget, and the same fix is never submitted twice in a run;
 - a bad tool call (unknown name, missing arguments) is sent back to the model as an error to fix,
   costing one step, instead of crashing the run;
