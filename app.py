@@ -68,6 +68,9 @@ mechanics, levels, UI and audio.
 
 Answer using ONLY the numbered GDD excerpts provided with each question.
 - Cite the excerpts you used with their numbers in square brackets, e.g. [1] or [2][4].
+- Several games' GDDs may be loaded; each excerpt's Source names its file. If the question does
+  not name a game and the excerpts answer it for more than one game, answer briefly for each
+  game, naming it, instead of refusing.
 - If the excerpts do not contain the answer, start your reply with exactly:
   "{NOT_FOUND}"
   Then stop. Do not add general knowledge, guesses or suggestions.
